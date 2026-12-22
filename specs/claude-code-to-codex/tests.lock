@@ -3,9 +3,17 @@
 5b547faa4fa7b6a30898fa2065e0382d46033f14124d0e32d325cb4c17c7d296  test/claude-code-to-codex/apply.test.ts
 422e700cf3f987412c406242d61d59b6c2edd2958d84c440beb016a8b38818e1  test/claude-code-to-codex/chatgpt-foxpack.test.ts
 f80890138fc8f5446cf47e29675d65c989675498ea7d8dfd410b3ac528b003a6  test/claude-code-to-codex/chatgpt.test.ts
+243f4925cdd7b666af6cda43cc73828c47bba4020f5372085d51961cd4c1b5a4  test/claude-code-to-codex/cli-codes.test.ts
+22850218c139993cb9b1feeb4ab646addf74ace5dd86f84160c6f4c2adff79e2  test/claude-code-to-codex/cli-cut-off.test.ts
+7f75064ed83a88cf9d573dd400226a17001cea470e0b58168493e0a3d75c4cdc  test/claude-code-to-codex/cli-keys.test.ts
+ca8ec389805539d0018eca559d349df180f355491253d33e329cbcfdad76e9d7  test/claude-code-to-codex/cli-packed.test.ts
+77f197e2ebb4533f74650b0a710d096fb8ab64fab327a9af0200a7c2d50881fc  test/claude-code-to-codex/cli-pull.test.ts
+a5a14565d0f9d471dcbede2d910e0a916e25992cdf6bad591164b0ee86c0c6fa  test/claude-code-to-codex/cli-push.test.ts
+1b1f7b8c4a8578952c4dfcfeeca8f9cbc4a69a5c4df15a0bd3026d62c2b0e2f7  test/claude-code-to-codex/cli.ts
 714c9570185699d4db3fd1373ebc940ddfe9588348ce0cab920aed9dfe627a4a  test/claude-code-to-codex/codex-plan.test.ts
 1aa040b4bc4f9e1260f7bc2839dae64bec260abacbfa73b0a3dd6c46770adebc  test/claude-code-to-codex/collect.test.ts
 b1665668af3a3dd6d0375d11af15c0a01539bcff5a863fba501b0fb952c48816  test/claude-code-to-codex/crash.ts
+ed73886137c5fabf6c176c4e1b685b131ea1854d81a127648302e81dfd3358d0  test/claude-code-to-codex/cut-off.ts
 e8ff0087b899dd921673c3a9cb93ebb18cfd153927233d07c983bd8bc6168338  test/claude-code-to-codex/fixtures/chatgpt-conversations.json
 a15dafa777c13da8c80174bad74aeb429f750cdf5cd4cbd48c0e8b48285a1962  test/claude-code-to-codex/guard.test.ts
 3216ed0d73741dfe7f45b24f2025ffcb588aab8725352db7ce0d434f15407a5c  test/claude-code-to-codex/homes.ts

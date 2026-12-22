@@ -37,3 +37,5 @@ Review tests: `review-1` (42), across R1 to R13.
 | R24 | `about` (9), with the real Codex once | pass |
 | R25 | `about` (2), with the real Codex once | pass, except that the spec's reason is wrong: Codex warns, it doesn't cut |
 | R26 | `about` (2) | pass |
+
+Review tests: `review-3` (33), across R19, R20, R23, R24, R26 and R32.

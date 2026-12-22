@@ -49,3 +49,13 @@ Verdict: all fixed as task T13, tests first. The reviewer also reported that `np
 ## Fresh review of milestone 3: 12 flags
 H1 linking Claude's folders to Codex's copies plans their deletion. H2 personal facts come back as setup by three more routes. H3 facts lost when Codex's files link to Claude's. H4 splitting a list from its heading can turn "never do these" around. H5 a colon in a description loses a memory's type. H6 more key shapes in prose. H7 unreadable memory taken for deleted. H8 some fact edits still lost when two computers save. H9 project names merge. H10 skipped memory files not listed. H11 the 4 KB limit broken by Windows line ends. H12 three tests check too little.
 Verdict: all fixed as task T17, tests first. For H4: a fact now carries the heading it stood under, in a field of its own, and a list stays with a lead-in line that ends in a colon. That adds to R23 ("each bullet into one fact") without changing a bullet's text; it's listed for the packet.
+- M3. T17 done: 33 tests added, 25 of them seen failing first. The other 8 are the counterparts that must keep passing (ordinary sentences aren't keys, edits still go through).
+
+## Milestone 4
+- M4. Tests written first: 46, all failing against a stub. The keyboard is made up in most of them. Four run the real program, two of those in a real terminal.
+- Decided: something kept "only in the store" is remembered, so it's asked once.
+- Decided: a fact counts as removed only if this computer read its file at an earlier push. Otherwise a second computer would see every fact as removed.
+- Decided: a file or skill that holds something like a key is held back whole and named with its line. What's held back isn't taken for removed. A key in a name (a file, a server, a project) stops the save with exit code 3, since leaving it out would leave the user guessing what was meant.
+- Decided: `push`, `pull` and `port` stop when `CLAUDE_CONFIG_DIR` or `CODEX_HOME` point to another folder, because this version only knows the usual ones.
+- Decided: `undo` shows the files and asks, like `pull`. Without a terminal it only reports.
+- Decided: no `settings.json` yet. Nothing in this feature can be set.

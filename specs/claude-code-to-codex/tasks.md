@@ -22,4 +22,10 @@
 - [x] T14. Tests for R23 to R26; see them fail; lock. 1dba0404474c004f94e53b0b198ca7266d36334f
 - [x] T15. Collect memory as facts; skip what Hermitcrab wrote. (R23, R26) 4007cac7a5442c04ee644b6e4d27d0c2d81f01e9
 - [x] T16. The block, the about-me skill, the length warning. (R24, R25) 4007cac7a5442c04ee644b6e4d27d0c2d81f01e9
-- [ ] T17. Fix the reviewer's flags H1 to H12, tests first.
+- [x] T17. Fix the reviewer's flags H1 to H12, tests first. 7357a5d1801ef513e82a2ca1149618638bb5fd24
+
+## Milestone 4
+- [x] T18. Tests for R27 to R33; see them fail; lock.
+- [ ] T19. State, naming and showing changes, the terminal. (R27, R31)
+- [ ] T20. `push`: compare, ask, hold back keys, save. (R27, R31, R32)
+- [ ] T21. `pull`, `port`, `status`, `undo`. (R28 to R31, R33)
