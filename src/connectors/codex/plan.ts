@@ -6,6 +6,7 @@ import { withTempHome } from "../../bridge/temp-home.ts";
 import { runRulesync } from "../../bridge/rulesync.ts";
 import type { Change, Fact, LeftOut, Plan, Setup, SetupEntry, Written } from "../../core/types.ts";
 import { decode, decodeExactly, encode, readOrNull, sha256, splitFrontmatter, writeTree } from "../files.ts";
+import { writeAbout } from "./about.ts";
 import { fitForCodex } from "./fit.ts";
 import { findPart, findServers, putPart, putServers, withoutMarks } from "./sections.ts";
 import { serversForCodex } from "./servers.ts";
@@ -14,18 +15,36 @@ const AGENTS = ".codex/AGENTS.md";
 const CONFIG = ".codex/config.toml";
 const SKILLS = ".agents/skills";
 const SUBAGENTS = ".codex/agents";
+/** Names for the skill about the user, the first free one counts. */
+const ABOUT = ["about-me", "about-the-user"];
 
-/** Works out what would change in Codex's files. Writes nothing outside a temporary folder. */
-export async function planCodex(setup: Setup, realHome: string, written: Written = {}, _facts?: Fact[]): Promise<Plan> {
+/** Above this many bytes of instructions, Codex shows a warning. It still reads this file whole. */
+const WARNS = 32 * 1024;
+
+/**
+ * Works out what would change in Codex's files. Writes nothing outside a temporary folder.
+ * Without `facts`, what Hermitcrab wrote about the user earlier stays as it is.
+ */
+export async function planCodex(setup: Setup, realHome: string, written: Written = {}, facts?: Fact[]): Promise<Plan> {
   const fitted = fitForCodex(setup);
   const { servers, leftOut: lostServers } = serversForCodex(setup);
   const leftOut = [...setup.leftOut, ...fitted.leftOut, ...lostServers];
   const { instructions, files } = await convert(fitted.files, leftOut);
-  const unread = setup.unread ?? [];
+  const unread = [...(setup.unread ?? [])];
+  const theirs = await skillsInCodex(realHome);
+  let block: string | undefined;
+  if (facts) {
+    // A skill of the user's own with this name, on either side, keeps it.
+    const isFree = (name: string) => !files.has(`${SKILLS}/${name}/SKILL.md`) && !theirs.some((skill) => skill.name === name && !written[`${SKILLS}/${name}/SKILL.md`]);
+    const name = ABOUT.find(isFree) ?? "about-the-user-hermitcrab";
+    const about = writeAbout(facts, name);
+    block = about.block;
+    for (const [path, entry] of about.files) files.set(`${SKILLS}/${name}/${path}`, entry);
+  } else unread.push(...ABOUT.map((name) => `skills/${name}/`));
   const changes = [
-    ...(await planInstructions(realHome, instructions, unread, leftOut)),
+    ...(await planInstructions(realHome, instructions, block, unread, leftOut)),
     ...(await planServers(realHome, servers, unread, leftOut)),
-    ...(await planOwnFiles(realHome, files, written, unread, leftOut)),
+    ...(await planOwnFiles(realHome, files, theirs, written, unread, leftOut)),
   ];
   return { target: "codex", changes: changes.sort((a, b) => (a.path < b.path ? -1 : 1)), leftOut };
 }
@@ -88,23 +107,28 @@ function sharedFile(path: string, before: { bytes: Uint8Array | null; text: stri
   return [{ path, action, before: before.bytes ? sha256(before.bytes) : null, after: action === "delete" ? null : encode(after), executable: false, why, runs, shared: true }];
 }
 
-async function planInstructions(realHome: string, instructions: string, unread: string[], leftOut: LeftOut[]): Promise<Change[]> {
-  const part = withoutMarks(instructions).trim();
+/** AGENTS.md holds the user's own text and two parts of Hermitcrab's: the setup, and what's known about the user. */
+async function planInstructions(realHome: string, instructions: string, block: string | undefined, unread: string[], leftOut: LeftOut[]): Promise<Change[]> {
   const before = await readShared(realHome, AGENTS, leftOut);
   if (!before) return [];
-  const now = findPart(before.text, "setup");
-  if (now.edited) {
-    leftOut.push({ item: `~/${AGENTS}`, reason: "You edited Hermitcrab's part since the last run, so it stays as you left it. To get the new version, delete that part and run this again." });
-    return [];
-  }
-  if (now.part && unread.some((path) => path.startsWith("rules/"))) {
+  let after = before.text;
+  const put = (name: string, part: string) => {
+    const now = findPart(after, name);
+    if (now.edited) leftOut.push({ item: `~/${AGENTS}`, reason: "You edited Hermitcrab's part since the last run, so it stays as you left it. To get the new version, delete that part and run this again." });
+    else if (now.part !== part) after = putPart(now, name, part);
+  };
+  if (findPart(after, "setup").part && unread.some((path) => path.startsWith("rules/"))) {
     leftOut.push({ item: `~/${AGENTS}`, reason: "Some of your instructions couldn't be read this time, so the ones in Codex stay as they are." });
-    return [];
-  }
-  if (part && decode((await readOrNull(join(realHome, ".codex/AGENTS.override.md"))) ?? new Uint8Array()).trim()) {
+  } else put("setup", withoutMarks(instructions).trim());
+  if (block !== undefined) put("about", block.trim());
+
+  const changes = sharedFile(AGENTS, before, after, "Your instructions and rules, and what's known about you. Your own text in this file stays.");
+  if (after && decode((await readOrNull(join(realHome, ".codex/AGENTS.override.md"))) ?? new Uint8Array()).trim()) {
     leftOut.push({ item: "~/.codex/AGENTS.override.md", reason: "While this file is there, Codex reads it and skips AGENTS.md, so your instructions won't show." });
   }
-  return sharedFile(AGENTS, before, putPart(now, "setup", part), "Your instructions and rules. Your own text in this file stays.");
+  const size = encode(after).length;
+  if (size > WARNS) leftOut.push({ item: `~/${AGENTS}`, reason: `It would be ${Math.ceil(size / 1024)} KB. Codex reads all of it, but warns above 32 KB, and long instructions leave less room for the work itself.` });
+  return changes;
 }
 
 async function planServers(realHome: string, servers: Record<string, Record<string, unknown>>, unread: string[], leftOut: LeftOut[]): Promise<Change[]> {
@@ -141,8 +165,12 @@ async function planServers(realHome: string, servers: Record<string, Record<stri
 }
 
 /** Names of the skills Codex already has, with the folder each stands in. Codex still reads the older folder too. */
-async function skillsInCodex(realHome: string): Promise<{ name: string; folder: string }[]> {
-  const found: { name: string; folder: string }[] = [];
+interface SkillInCodex {
+  name: string;
+  folder: string;
+}
+async function skillsInCodex(realHome: string): Promise<SkillInCodex[]> {
+  const found: SkillInCodex[] = [];
   for (const root of [SKILLS, ".codex/skills"]) {
     for (const folder of await readdir(join(realHome, root)).catch(() => [])) {
       const main = await readOrNull(join(realHome, root, folder, "SKILL.md")).catch(() => null);
@@ -158,7 +186,7 @@ const readEntry = async (path: string): Promise<SetupEntry | null> => {
 };
 
 /** Skills and subagents: whole files that belong either to Hermitcrab or to the user. */
-async function planOwnFiles(realHome: string, wanted: Map<string, SetupEntry>, written: Written, unread: string[], leftOut: LeftOut[]): Promise<Change[]> {
+async function planOwnFiles(realHome: string, wanted: Map<string, SetupEntry>, theirs: SkillInCodex[], written: Written, unread: string[], leftOut: LeftOut[]): Promise<Change[]> {
   const units = new Map<string, Map<string, SetupEntry | null>>(); // null: no longer wanted
   const unitOf = (path: string) => path.split("/").slice(0, 3).join("/");
   const add = (path: string, entry: SetupEntry | null) => units.set(unitOf(path), (units.get(unitOf(path)) ?? new Map<string, SetupEntry | null>()).set(path, entry));
@@ -166,7 +194,6 @@ async function planOwnFiles(realHome: string, wanted: Map<string, SetupEntry>, w
   for (const path of Object.keys(written)) if ((path.startsWith(`${SKILLS}/`) || path.startsWith(`${SUBAGENTS}/`)) && !wanted.has(path)) add(path, null);
 
   const changes: Change[] = [];
-  const theirs = await skillsInCodex(realHome);
   const linked: Record<string, boolean> = {};
   for (const root of [SKILLS, SUBAGENTS]) {
     linked[root] = await leadsToClaude(realHome, root);

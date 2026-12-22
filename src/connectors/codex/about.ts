@@ -1,6 +1,72 @@
 import type { Fact, SetupEntry } from "../../core/types.ts";
+import { encode, joinFrontmatter } from "../files.ts";
 
+/** The most bytes the block in AGENTS.md may take, its two mark lines included. */
 export const BLOCK_LIMIT = 4096;
-export function writeAbout(_facts: Fact[], _skillName: string | null): { block: string; files: Map<string, SetupEntry> } {
-  return { block: "", files: new Map() };
+const MARKS = 100;
+
+/** Stands in the skill, so that a later collect knows it for Hermitcrab's own. */
+export const ABOUT_MARK = "<!-- hermitcrab:about-the-user -->";
+
+const size = (text: string) => new TextEncoder().encode(text).length;
+/** A fact as one bullet, however many lines it has. The words stay as they are. */
+const bullet = (fact: Fact) => `- ${fact.text.trim().replace(/\r?\n/g, "\n").replace(/\n(?!\n|$)/g, "\n  ")}\n`;
+const RANK: Partial<Record<Fact["kind"], number>> = { instruction: 0, preference: 1 };
+const newestFirst = (a: Fact, b: Fact) => (a.updated === b.updated ? (a.id < b.id ? -1 : 1) : a.updated > b.updated ? -1 : 1);
+
+const FILES: { name: string; title: string; says: string; kinds: Fact["kind"][] }[] = [
+  { name: "preferences.md", title: "How the user wants things done", says: "more on how the user wants things done", kinds: ["instruction", "preference"] },
+  { name: "facts.md", title: "The user", says: "who the user is and what they do", kinds: ["fact", "note"] },
+  { name: "people.md", title: "People", says: "people the user mentions", kinds: ["person"] },
+  { name: "lessons.md", title: "Lessons", says: "things that turned out to work, or not", kinds: ["lesson"] },
+];
+
+/**
+ * Writes what's known about the user: a short block that Codex always reads, and a skill with the rest.
+ * Codex shows its model only a skill's name, so the block says what the skill holds and when to open it.
+ */
+export function writeAbout(facts: Fact[], skillName: string): { block: string; files: Map<string, SetupEntry> } {
+  const active = facts.filter((fact) => fact.status === "active").sort(newestFirst);
+  const files = new Map<string, SetupEntry>();
+  if (active.length === 0) return { block: "", files };
+
+  const everywhere = active.filter((fact) => fact.scope === "all");
+  const inProjects = active.filter((fact) => fact.scope !== "all");
+  const rank = (fact: Fact) => RANK[fact.kind] ?? 9;
+  const first = everywhere.filter((fact) => rank(fact) < 9).sort((a, b) => rank(a) - rank(b) || newestFirst(a, b));
+
+  const title = "## About the user\n\n";
+  const pointer = `\nThe \`${skillName}\` skill holds more about the user, their projects and the people they work with. Open it when a request touches on any of those, or when knowing the user better would change your answer.\n`;
+  let room = BLOCK_LIMIT - MARKS - size(title) - size(pointer);
+  const inBlock: Fact[] = [];
+  for (const fact of first) {
+    const cost = size(bullet(fact));
+    if (cost > room) continue; // it goes in the skill, whole
+    room -= cost;
+    inBlock.push(fact);
+  }
+
+  const rest = everywhere.filter((fact) => !inBlock.includes(fact));
+  const contents: string[] = [];
+  const add = (name: string, says: string, text: string) => {
+    files.set(name, { bytes: encode(text), executable: false });
+    contents.push(`- [${name}](${name}): ${says}`);
+  };
+  for (const { name, title: heading, says, kinds } of FILES) {
+    const mine = rest.filter((fact) => kinds.includes(fact.kind) || (name === "facts.md" && !FILES.some((file) => file.kinds.includes(fact.kind))));
+    if (mine.length > 0) add(name, says, `# ${heading}\n\n${mine.sort((a, b) => rank(a) - rank(b) || newestFirst(a, b)).map(bullet).join("")}`);
+  }
+  if (inProjects.length > 0) {
+    const names = [...new Set(inProjects.map((fact) => fact.scope.replace(/^project:/, "")))].sort();
+    const parts = names.map((name) => `## ${name}\n\n${inProjects.filter((fact) => fact.scope === `project:${name}`).map(bullet).join("")}`);
+    add("projects.md", `one part per project: ${names.join(", ")}`, `# Projects\n\nEach part holds only for the project it names.\n\n${parts.join("\n")}`);
+  }
+  if (files.size > 0) {
+    const main = joinFrontmatter(
+      { name: skillName, description: "What the user has said about themselves, their projects, the people they work with and how they want things done. Open it when a request touches on any of those." },
+      `${ABOUT_MARK}\n\nOpen the file that fits the request:\n\n${contents.join("\n")}\n\nThese are the user's own notes. Where they differ from what the user says now, go by what the user says now.\n`,
+    );
+    files.set("SKILL.md", { bytes: encode(main), executable: false });
+  }
+  return { block: `${title}${inBlock.map(bullet).join("")}${files.size > 0 ? pointer : ""}`.trimEnd().concat("\n"), files };
 }

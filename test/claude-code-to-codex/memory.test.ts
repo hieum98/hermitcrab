@@ -93,7 +93,7 @@ describe("R23: memory becomes facts", () => {
     expect(got.found.map((f) => f.text)).toEqual(["Likes tea"]);
     expect(got.leftOut).toHaveLength(1);
     expect(got.leftOut[0]?.reason).toMatch(/key/);
-    expect(JSON.stringify(got)).not.toMatch(/MADEUP/i);
+    expect(JSON.stringify(got)).not.toContain(KEY);
   });
 
   it("test_r23_projects_keep_their_names_apart", async () => {

@@ -42,3 +42,6 @@ Verdict: all fixed as task T13, tests first. The reviewer also reported that `np
 - Decided: in the block, only instructions and preferences that hold for every project. Everything else goes in the skill.
 - Decided: if the user has their own skill called about-me, Hermitcrab's is called about-the-user.
 - M3. One new test passes against the stubs: "a short file is not reported" (R25). It is the other half of the test above it, which failed.
+- M3. Found: R25 says Codex cuts `AGENTS.md` at 32 KiB. That's wrong for the file in the home folder. The real program loaded 36 KB whole, and its source says the limit applies only to project files, with a warning above it. The requirement is met as "say so before writing", with true words. The wrong half of the sentence in spec.md is for Hieu to change, and goes in the packet.
+- Locked-test change: `about.test.ts`, R25. It asserted that the real Codex cuts the file, which no code of ours can make true. It now asserts that Codex reads it whole.
+- Locked-test change: `memory.test.ts`, the key test. It searched for "madeup", which also stands in the name of the test's own temporary folder. It now searches for the key itself.

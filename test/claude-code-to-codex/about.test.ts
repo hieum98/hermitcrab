@@ -122,14 +122,14 @@ describe("R24: facts for Codex", () => {
 });
 
 describe("R25: the length Codex reads", () => {
-  it("test_r25_a_file_that_would_be_cut_is_reported_before_writing", async () => {
+  it("test_r25_a_file_over_the_limit_is_reported_before_writing", async () => {
     const long = `${"A line of instructions.\n".repeat(1500)}THE-LAST-LINE\n`;
     const to = await home();
     const p = await planCodex(await collectClaudeCode(await home({ ".claude/CLAUDE.md": long })), to);
     expect(p.leftOut.some((l) => l.item === "~/.codex/AGENTS.md" && /32 KB/.test(l.reason))).toBe(true);
     expect(text(change(p, ".codex/AGENTS.md")?.after)).toContain("THE-LAST-LINE"); // never shortened
     await applyPlan(p, to);
-    expect(await whatCodexSees(to)).not.toContain("THE-LAST-LINE"); // the real Codex does cut it
+    expect(await whatCodexSees(to)).toContain("THE-LAST-LINE"); // the real Codex only warns: its limit is for project files
   });
 
   it("test_r25_a_short_file_is_not", async () => {

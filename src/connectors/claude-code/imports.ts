@@ -1,7 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { LeftOut } from "../../core/types.ts";
-import { decodeExactly, splitFrontmatter } from "../files.ts";
+import { decodeExactly, dropParts, splitFrontmatter } from "../files.ts";
 
 const MAX_DEPTH = 4;
 const OWN_LINE = /^ {0,3}@((?:\\ |\S)+)\s*$/;
@@ -31,7 +31,7 @@ export async function inlineImports(file: string, home: string, seen = new Set<s
     const whole = decodeExactly(await readFile(path));
     if (whole === null) throw new Error("not text");
     // A file that's pulled in brings its text, not the settings at its top.
-    const lines = (depth === 0 ? whole : splitFrontmatter(whole).body).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
+    const lines = dropParts(depth === 0 ? whole : splitFrontmatter(whole).body).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
     const out: string[] = [];
     let fence = "";
     for (const line of lines) {

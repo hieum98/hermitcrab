@@ -3,14 +3,21 @@ import { join } from "node:path";
 import { withTempHome } from "../../bridge/temp-home.ts";
 import { runRulesync } from "../../bridge/rulesync.ts";
 import type { Setup, SetupEntry, Written } from "../../core/types.ts";
-import { decode, decodeExactly, encode, firstWords, joinFrontmatter, readOrNull, readTree, splitFrontmatter, writeTree } from "../files.ts";
+import { decode, decodeExactly, encode, firstWords, joinFrontmatter, readOrNull, readTree, sha256, splitFrontmatter, writeTree } from "../files.ts";
 import { inlineImports } from "./imports.ts";
 import { nameKeys } from "./mcp-keys.ts";
 
 const NOT_TEXT = "It couldn't be read as text, so nothing about it was changed.";
 
-/** Reads a Claude Code setup into one tree, in rulesync's layout. Changes nothing. */
-export async function collectClaudeCode(realHome: string, _written: Written = {}): Promise<Setup> {
+/** What Hermitcrab puts in the skill it writes about the user. */
+const OURS = /<!-- hermitcrab:about-the-user -->/;
+
+/**
+ * Reads a Claude Code setup into one tree, in rulesync's layout. Changes nothing.
+ * `written` lists what Hermitcrab wrote on this computer. Links can lead there, and it's never the user's own setup.
+ */
+export async function collectClaudeCode(realHome: string, written: Written = {}): Promise<Setup> {
+  const ours = await writtenHere(realHome, written);
   const claude = join(realHome, ".claude");
   const setup: Setup = { files: new Map(), keys: [], leftOut: [] };
   const { files, leftOut } = setup;
@@ -60,6 +67,7 @@ export async function collectClaudeCode(realHome: string, _written: Written = {}
   }
 
   for (const path of [...(await list("commands")), ...(await list("agents"))]) {
+    if (ours.has(await realpath(join(claude, path)))) continue;
     const isAgent = path.startsWith("agents/");
     const item = isAgent ? `subagent ${path.slice(7, -3)}` : `command ${path.slice(9, -3)}`;
     // Folders of subagents only sort them. The converter and Codex have none.
@@ -82,6 +90,7 @@ export async function collectClaudeCode(realHome: string, _written: Written = {}
     const item = `skill ${name}`;
     const found = await readTree(join(claude, "skills", name), item, leftOut, () => unread.push(`skills/${name}/`));
     const main = found.get("SKILL.md");
+    if (main && (OURS.test(decode(main.bytes)) || ours.has(await realpath(join(claude, "skills", name, "SKILL.md"))))) continue;
     const text = main && decodeExactly(main.bytes)?.replace(/^\uFEFF/, "");
     if (typeof text !== "string") {
       missed(item, `skills/${name}/`, main ? NOT_TEXT : "It has no SKILL.md, so Claude Code doesn't use it either.");
@@ -127,6 +136,16 @@ export async function collectClaudeCode(realHome: string, _written: Written = {}
   if (unread.length > 0) setup.unread = unread;
   setup.files = new Map([...files].sort(([a], [b]) => (a < b ? -1 : 1)));
   return setup;
+}
+
+/** Where the files that Hermitcrab wrote really stand, as long as they are still as it wrote them. */
+async function writtenHere(realHome: string, written: Written): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (const [path, hash] of Object.entries(written)) {
+    const bytes = await readOrNull(join(realHome, path));
+    if (bytes && sha256(bytes) === hash) found.add(await realpath(join(realHome, path)));
+  }
+  return found;
 }
 
 const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});

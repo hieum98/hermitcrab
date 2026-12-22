@@ -106,6 +106,9 @@ export function splitFrontmatter(text: string): { data: Record<string, unknown>;
 
 export const joinFrontmatter = (data: Record<string, unknown>, body: string): string => `---\n${stringify(data, { lineWidth: 0 })}---\n${body}`;
 
+/** Takes out every part that Hermitcrab wrote into a file, so that it's never collected as the user's own. */
+export const dropParts = (text: string): string => text.replace(/^<!-- hermitcrab:(\w+):start -->\r?\n[\s\S]*?^<!-- hermitcrab:\1:end [0-9a-f]* -->(?:\r?\n|$)/gm, "");
+
 /** The first paragraph on one line, for a description nobody wrote. */
 export function firstWords(body: string): string {
   const line = (body.trim().split(/\n\s*\n/)[0] ?? "").replace(/^#+\s*/gm, "").replace(/\s+/g, " ").trim();
