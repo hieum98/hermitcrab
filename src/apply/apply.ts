@@ -29,8 +29,8 @@ const Manifest = z.object({
   time: z.string(),
   target: z.string(),
   home: z.string(),
-  /** applying: cut off unless this run is still going. done: can be undone. */
-  state: z.enum(["applying", "done", "undone", "put-back"]),
+  /** applying and undoing: cut off unless this run is still going. done: can be undone. */
+  state: z.enum(["applying", "done", "undoing", "undone", "put-back"]),
   items: z.array(Item),
   /** Folders this run made, the deepest last. */
   folders: z.array(z.string()),
@@ -164,6 +164,7 @@ async function putBack(folder: string, manifest: Manifest, machine: string, stat
   const restored: string[] = [];
   const skipped: string[] = [];
   const written = await readWritten(machine);
+  if (state === "undone") await writeJson(join(folder, "manifest.json"), { ...manifest, state: "undoing" });
   for (const item of [...manifest.items].reverse()) {
     await removeHalfWritten(item.real);
     const now = await current(item.real);
@@ -210,13 +211,15 @@ async function runs(machine: string): Promise<{ folder: string; manifest: Manife
 const latest = async (places: Places) => (await runs(places.machine)).filter((run) => run.manifest.state === "done" && run.manifest.home === places.home).at(-1);
 
 /** What undo would put back: the files of the last run that wasn't undone yet. Null when there's none. */
-export async function lastRun(places: Places): Promise<{ time: string; files: string[] } | null> {
+export async function lastRun(places: Places): Promise<{ time: string; files: { path: string; isNew: boolean }[] } | null> {
   const last = await latest(places);
-  return last ? { time: last.manifest.time, files: last.manifest.items.map((item) => item.path) } : null;
+  return last ? { time: last.manifest.time, files: last.manifest.items.map((item) => ({ path: item.path, isNew: item.before === null })) } : null;
 }
 
+const cutOff = async (places: Places) => (await runs(places.machine)).filter((run) => ["applying", "undoing"].includes(run.manifest.state) && run.manifest.home === places.home);
+
 /** Whether a run was cut off and not put back yet. */
-export const wasCutOff = async (places: Places): Promise<boolean> => (await runs(places.machine)).some((run) => run.manifest.state === "applying" && run.manifest.home === places.home);
+export const wasCutOff = async (places: Places): Promise<boolean> => (await cutOff(places)).length > 0;
 
 /** Undoes the last run that wasn't undone yet. Null when there's none. */
 export async function undoLast(places: Places): Promise<{ restored: string[]; skipped: string[] } | null> {
@@ -224,10 +227,16 @@ export async function undoLast(places: Places): Promise<{ restored: string[]; sk
   return last ? putBack(last.folder, last.manifest, places.machine, "undone") : null;
 }
 
-/** Puts back a run that was cut off, for example by a power cut. Returns the files it brought back. */
-export async function recover(places: Places): Promise<string[]> {
-  const cut = (await runs(places.machine)).filter((run) => run.manifest.state === "applying" && run.manifest.home === places.home);
-  const restored: string[] = [];
-  for (const run of cut.reverse()) restored.push(...(await putBack(run.folder, run.manifest, places.machine, "put-back")).restored);
-  return restored;
+/** Puts back what a cut-off run wrote, and finishes a cut-off undo. `skipped`: files that someone changed since. */
+export async function putBackCutOff(places: Places): Promise<{ restored: string[]; skipped: string[] }> {
+  const all = { restored: [] as string[], skipped: [] as string[] };
+  for (const run of (await cutOff(places)).reverse()) {
+    const got = await putBack(run.folder, run.manifest, places.machine, run.manifest.state === "undoing" ? "undone" : "put-back");
+    all.restored.push(...got.restored);
+    all.skipped.push(...got.skipped);
+  }
+  return all;
 }
+
+/** Puts back a run that was cut off, for example by a power cut. Returns the files it brought back. */
+export const recover = async (places: Places): Promise<string[]> => (await putBackCutOff(places)).restored;

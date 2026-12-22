@@ -13,7 +13,8 @@ const KNOWN = new Set(["type", "command", "args", "env", "url", "headers"]);
  * Takes the MCP servers out of ~/.claude.json. Every env and header value is treated as a key:
  * only a name for it comes back, like ${GITHUB_TOKEN}.
  */
-export function nameKeys(raw: unknown): { servers: Record<string, Json>; keys: KeyRef[]; leftOut: LeftOut[] } {
+export function nameKeys(raw: unknown): { servers: Record<string, Json>; keys: KeyRef[]; leftOut: LeftOut[]; held: string[] } {
+  const held: string[] = []; // can't be read this time, which isn't the same as removed
   const servers: Record<string, Json> = {};
   const keys: KeyRef[] = [];
   const leftOut: LeftOut[] = [];
@@ -32,11 +33,13 @@ export function nameKeys(raw: unknown): { servers: Record<string, Json>; keys: K
   for (const [name, server] of Object.entries(isObject(raw) ? raw : {}).sort(([a], [b]) => (a < b ? -1 : 1))) {
     const item = `server ${name}`;
     if (!isObject(server) || (typeof server.command !== "string" && typeof server.url !== "string")) {
+      held.push(name);
       leftOut.push({ item, reason: "It has no command and no address." });
       continue;
     }
     const args = Array.isArray(server.args) ? server.args.map(String) : [];
     if (commandHoldsKey([String(server.command ?? ""), ...args]) || commandHoldsKey([String(server.url ?? "")])) {
+      held.push(name);
       leftOut.push({ item, reason: "Its command or address looks like it holds a key. Move the key to an environment variable, then run this again." });
       continue;
     }
@@ -55,5 +58,5 @@ export function nameKeys(raw: unknown): { servers: Record<string, Json>; keys: K
     const extra = Object.keys(server).filter((key) => !KNOWN.has(key)).sort();
     if (extra.length > 0) leftOut.push({ item, reason: `These settings weren't moved: ${extra.join(", ")}.` });
   }
-  return { servers, keys: keys.sort((a, b) => (`${a.name} ${a.usedBy}` < `${b.name} ${b.usedBy}` ? -1 : 1)), leftOut };
+  return { servers, keys: keys.sort((a, b) => (`${a.name} ${a.usedBy}` < `${b.name} ${b.usedBy}` ? -1 : 1)), leftOut, held };
 }

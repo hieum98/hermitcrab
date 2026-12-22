@@ -175,7 +175,7 @@ async function planServers(realHome: string, servers: Record<string, Record<stri
   } catch {
     return stop("Your servers are written on one line there, and nothing can be added to that safely.");
   }
-  const runs = Object.values(mine).filter((s) => s.command).map((s) => [s.command, ...((s.args as string[] | undefined) ?? [])].join(" "));
+  const runs = Object.values(mine).map((s) => (s.command ? [s.command, ...((s.args as string[] | undefined) ?? [])].join(" ") : `(connect to ${String(s.url)})`));
   return sharedFile(CONFIG, before, after, "Your MCP servers. Your own settings and comments stay.", runs);
 }
 

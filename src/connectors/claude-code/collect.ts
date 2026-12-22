@@ -107,6 +107,10 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
     if (main && decode(main.bytes).includes(ABOUT_MARK)) continue;
     if (main && ours.has(await realpath(join(claude, "skills", name, "SKILL.md")))) {
       unread.push(`skills/${name}/`); // it leads to Codex's copy, which may be the only one
+      for (const path of found.keys()) if (!ours.has(await realpath(join(claude, "skills", name, path)))) {
+        leftOut.push({ item, reason: "This is Codex's own copy, reached by a link, and it was edited. Edits there aren't collected." });
+        break;
+      }
       continue;
     }
     const text = main && clean(main.bytes);
@@ -129,6 +133,7 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
   const account = await json(join(realHome, ".claude.json"), "~/.claude.json", (item, reason) => missed(item, "mcp.jsonc", reason));
   const named = nameKeys(account?.mcpServers);
   leftOut.push(...named.leftOut);
+  unread.push(...named.held.map((name) => `servers/${name}`));
   setup.keys = named.keys;
   if (Object.keys(named.servers).length > 0) stage("servers", ".claude.json", "mcp.jsonc", JSON.stringify({ mcpServers: named.servers }));
   if (Object.values(record(account?.projects)).some((project) => size(record(project).mcpServers) > 0)) {

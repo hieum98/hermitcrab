@@ -1,7 +1,7 @@
 import { lstat, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Fact, Found, LeftOut, Source } from "../../core/types.ts";
-import { noteHoldsKey } from "../../guard/keys.ts";
+import { NOT_A_KEY, noteHoldsKey } from "../../guard/keys.ts";
 import { decodeExactly, readOrNull, readTree, splitFrontmatter } from "../files.ts";
 
 const AI = "claude-code";
@@ -23,6 +23,7 @@ export async function collectMemory(realHome: string, today: string): Promise<Me
   memory.wasRead = (source) => source.ai === AI && source.ref.startsWith("projects/") && !unread.has("") && !unread.has(source.ref.split("/")[1] ?? "") && !unread.has(source.ref.replace(/#\d+$/, "")) && !unread.has(source.ref);
 
   const settings = decodeExactly((await readOrNull(join(realHome, ".claude/settings.json")).catch(() => null)) ?? new Uint8Array());
+  if (settings?.includes('"autoMemoryDirectory"')) unread.add(""); // the old folder says nothing any more
   if (settings?.includes('"autoMemoryDirectory"')) memory.leftOut.push({ item: "memory", reason: "Your settings keep memory in another folder (autoMemoryDirectory). Hermitcrab doesn't read that yet." });
 
   const projects = await readdir(root).catch((error: NodeJS.ErrnoException) => {
@@ -66,10 +67,10 @@ export async function collectMemory(realHome: string, today: string): Promise<Me
       passages(body, path === "MEMORY.md").forEach(({ text: passage, under }, n) => {
         if (noteHoldsKey(under ? `${under}: ${passage}` : passage)) {
           unread.add(`${ref}#${n}`); // held back isn't removed
-          memory.leftOut.push({ item: `memory of ${project}: ${path}, item ${n + 1}`, reason: "It looks like it holds a key, so it was held back." });
+          memory.leftOut.push({ item: `memory of ${project}: ${path}, item ${n + 1}`, reason: `It looks like it holds a key, so it was held back. If it doesn't, add ${NOT_A_KEY} to that line.` });
           return;
         }
-        memory.found.push({ text: passage, ...(under && { under }), kind: kindOf(type, passage), scope: about ? "all" : `project:${project}`, source: { ai: AI, ref: `${ref}#${n}`, date: today } });
+        memory.found.push({ text: passage, ...(under && { under }), kind: kindOf(type, passage), scope: about ? "all" : `project:${project}`, source: { ai: AI, ref: `${ref}#${n}`, date: today }, project });
       });
     }
   }

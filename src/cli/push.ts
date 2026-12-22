@@ -5,7 +5,7 @@ import { collectMemory, type Memory } from "../connectors/claude-code/memory.ts"
 import { readWritten } from "../apply/apply.ts";
 import { say as factText } from "../core/match.ts";
 import { UserError, type Contents, type Fact, type Setup, type Store } from "../core/types.ts";
-import { holdsKey, lineWithKey, noteHoldsKey } from "../guard/keys.ts";
+import { holdsKnownKey, lineWithKey, NOT_A_KEY, noteHoldsKey, textToScan } from "../guard/keys.ts";
 import { readState, writeState } from "../machine/state.ts";
 import { compare, type Comparison, type Question } from "./compare.ts";
 import type { Terminal } from "./run.ts";
@@ -40,7 +40,7 @@ export async function push(job: Job): Promise<Pushed> {
   const before = await store.read();
   const setup = await collectClaudeCode(home, await readWritten(machine));
   const memory = await collectMemory(home, today);
-  await holdBack(setup, home);
+  const heldBack = (await holdBack(setup, home)) || memory.leftOut.some((l) => l.reason.includes(NOT_A_KEY));
   checkNames(setup, memory);
 
   const settled = await settleStore(before, terminal, dry);
@@ -48,7 +48,8 @@ export async function push(job: Job): Promise<Pushed> {
   const changes = found.groups.reduce((n, group) => n + group.items.length, 0) + found.removed.length + found.questions.length;
   const open = changes > 0 || settled.questions > 0;
 
-  if (!open) terminal.say("Claude Code: nothing has changed since the last push.");
+  if (!open && heldBack) terminal.say("Claude Code: nothing to save. Some of it was held back, see below.");
+  else if (!open) terminal.say("Claude Code: nothing has changed since the last push.");
   else if (changes > 0) terminal.say(last ? `Claude Code: ${count(changes, "change")} since the last push.` : `Claude Code: ${count(changes, "thing")} found.`);
   if (dry) showAll(found, terminal);
   else await askAll(found, terminal);
@@ -78,34 +79,35 @@ function differs(next: Pick<Contents, "setup" | "keys" | "facts">, now: Contents
 }
 
 /** Takes out every file that looks like it holds a key, and a skill as a whole. It's reported, and not taken for removed. */
-async function holdBack(setup: Setup, home: string): Promise<void> {
+async function holdBack(setup: Setup, home: string): Promise<boolean> {
   const held = new Set<string>();
   for (const [path, entry] of setup.files) {
-    if (lineWithKey(new TextDecoder("latin1").decode(entry.bytes)) === null) continue;
+    if (lineWithKey(textToScan(entry.bytes)) === null) continue;
     const place = path.startsWith("skills/") ? `${unitOf(path)}: ${path.split("/").slice(2).join("/")}` : unitOf(path);
     // The collected copy has a header of its own, so the line is looked up in the user's file.
     const from = path === "rules/CLAUDE.md" ? "CLAUDE.md" : path.replace(/^subagents\//, "agents/");
-    const line = lineWithKey(await readFile(join(home, ".claude", from), "latin1").catch(() => ""));
+    const line = lineWithKey(textToScan(await readFile(join(home, ".claude", from)).catch(() => new Uint8Array())));
     const what = path.startsWith("skills/") ? "the skill was" : "it was";
-    setup.leftOut.push({ item: line === null ? `${place}, or a file it pulls in` : `${place}, line ${line}`, reason: `This looks like it holds a key, so ${what} held back. Move the key to an environment variable, then push again.` });
+    setup.leftOut.push({ item: line === null ? `${place}, or a file it pulls in` : `${place}, line ${line}`, reason: `This looks like it holds a key, so ${what} held back. Move the key to an environment variable, then push again. If it isn't a key, add ${NOT_A_KEY} to that line.` });
     held.add(path.startsWith("skills/") ? `${path.split("/").slice(0, 2).join("/")}/` : path);
   }
   for (const path of [...setup.files.keys()]) if ([...held].some((h) => h === path || (h.endsWith("/") && path.startsWith(h)))) setup.files.delete(path);
   if (held.size > 0) setup.unread = [...(setup.unread ?? []), ...held];
+  return held.size > 0;
 }
 
 const stop = (what: string) => new KeyFound(`${what} looks like it holds a key, so Hermitcrab stopped. Nothing was saved. Change that, then run this again.`);
 
-/** Names go into the store as they are, so a key in one can't be held back. */
+/** Names go into the store as they are, so a key in one can't be held back. Only well-known shapes count: a project may have any name. */
 function checkNames(setup: Setup, memory: Memory): void {
-  for (const path of setup.files.keys()) if (holdsKey(path)) throw stop(`The name of a ${unitOf(path).split(" ")[0]?.replace(/s$/, "")} file`);
-  for (const key of setup.keys) if (holdsKey(key.name) || holdsKey(key.usedBy)) throw stop("The name of a server or of one of its variables");
-  for (const { source } of memory.found) if (holdsKey(source.ref)) throw stop("The name of a memory file or its project");
+  for (const path of setup.files.keys()) if (holdsKnownKey(path)) throw stop(`The name of a ${unitOf(path).split(" ")[0]?.replace(/s$/, "")} file`);
+  for (const key of setup.keys) if (holdsKnownKey(key.name) || holdsKnownKey(key.usedBy)) throw stop("The name of a server or of one of its variables");
+  for (const { source } of memory.found) if (holdsKnownKey(source.ref)) throw stop("The name of a memory file, or of its project's folder in ~/.claude/projects,");
 }
 
 /** Looks at everything once more, right before it's saved. */
 function checkAll(next: Pick<Contents, "setup" | "facts">): void {
-  for (const [path, entry] of next.setup) if (lineWithKey(new TextDecoder("latin1").decode(entry.bytes)) !== null) throw stop(fileName(path));
+  for (const [path, entry] of next.setup) if (lineWithKey(textToScan(entry.bytes)) !== null) throw stop(fileName(path));
   if (next.facts.some((fact) => noteHoldsKey(factText(fact)))) throw stop("Something in memory");
 }
 
@@ -159,8 +161,9 @@ async function askAll(found: Comparison, terminal: Terminal): Promise<void> {
     terminal.say(`\n${title}:\n${listed(items).join("\n")}`);
     const all = await terminal.ask(`${title}: save all (${items.length})?`, [{ key: "a", label: "save all" }, { key: "c", label: "choose one by one" }, { key: "s", label: "skip for now" }]);
     for (const item of all === "s" ? [] : items) {
-      const key = all === "a" ? "y" : await terminal.ask(`Save ${item.name}?`, [{ key: "y", label: "yes" }, ...(item.reject ? [{ key: "r", label: "no, and never ask again" }] : []), { key: "s", label: "skip for now" }]);
+      const key = all === "a" ? "y" : await terminal.ask(`Save ${item.name}?`, [{ key: "y", label: "yes" }, ...(item.elsewhere ? [{ key: "w", label: item.elsewhere.label }] : []), ...(item.reject ? [{ key: "r", label: "no, and never ask again" }] : []), { key: "s", label: "skip for now" }]);
       if (key === "y") item.take();
+      if (key === "w") item.elsewhere?.take();
       if (key === "r") item.reject?.();
     }
   }

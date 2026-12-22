@@ -66,3 +66,14 @@ Verdict: all fixed as task T17, tests first. For H4: a fact now carries the head
 - Decided: a fact that was edited here and in the store is asked about, like a file. A fact edited only in the store isn't set back by the old line in Claude Code's file.
 - Known limits: a file wrongly taken for one with a key can't be let through yet. Backups in `runs/` are kept for good.
 - Checked: a port was killed before each of its writes to the home folder. Each time the next run ended with the same files and the same store as an undisturbed one.
+
+## Fresh review of milestone 4: 17 flags
+I1 keys in more shapes got through. I2 ordinary text and folder names taken for keys. I3 "only the saved one" could delete that fact. I4 an answer was asked again as "removed". I5 a removed or held-back server left the store by "save all". I6 a line could hide from the preview. I7 an undo that's cut off wasn't finished. I8 one text for all and for a project gave false questions. I9 going back to an earlier text vanished. I10 moved facts kept their old place. I11 files changed after a cut-off weren't named. I12 `status` skipped Codex with only memory saved. I13 the screen showed too little. I14 a name could imitate Hermitcrab's lines. I15 one fact added on two computers became two. I16 smaller ones. I17 weak tests.
+Verdict: all fixed as task T22: 64 tests, of which 53 were seen failing first; the others are counterparts that must keep passing.
+- Locked-test changes, checked by the reviewer: `exec` holds (ran both ways), `memory.test.ts` holds, `about.test.ts` holds (passes against the real Codex; the claim about Codex's source wasn't checked by the reviewer).
+- Decided for I2: the user can put `hermitcrab:not-a-key` on a line to let it through. Keys of a well-known shape stay held back all the same.
+- Decided for I5: servers are compared one by one, though they stay one file in the store.
+- Decided for I10: where a fact stands on this computer is kept in `state.json`, not in the store.
+- Decided for D7: while choosing one by one, a new fact can be made to count for every project or only for one.
+- Measured: looking for keys over 5,511 Markdown, shell and Python files of open source projects held back 84 (1.5%). Nearly all are test files with made-up keys. Two kinds of false alarm found there were fixed.
+- The same issue came back three times: F1, H6 and I1 each found key shapes my own rules missed. Under the SDD rules that is a question for Hieu, not one to settle alone: keep our own rules, or put an established scanner's rules underneath. It's in the packet. The known cases are fixed meanwhile.

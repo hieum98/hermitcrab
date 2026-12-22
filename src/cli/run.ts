@@ -1,14 +1,14 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Command, CommanderError, Option } from "commander";
-import { lastRun, recover, undoLast, wasCutOff } from "../apply/apply.ts";
-import { UserError } from "../core/types.ts";
+import { lastRun, putBackCutOff, undoLast, wasCutOff } from "../apply/apply.ts";
+import { UserError, type Contents } from "../core/types.ts";
 import { machineFolder, withLock } from "../machine/folder.ts";
 import { localStore } from "../stores/local.ts";
 import { pull } from "./pull.ts";
 import { KeyFound, push, type Job } from "./push.ts";
 import { askOr, safe, Stopped } from "./terminal.ts";
-import { count } from "./words.ts";
+import { count, oneLine } from "./words.ts";
 
 /** One possible answer to a question. */
 export interface Choice {
@@ -59,7 +59,7 @@ export async function run(args: string[], world: World): Promise<number> {
       const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), dry };
       checkFolders(world);
       code = dry ? await look(job, fn) : await withLock(machine, async () => {
-        await putBackCutOff(job);
+        await finishCutOff(job);
         return fn(job);
       });
     });
@@ -71,12 +71,16 @@ export async function run(args: string[], world: World): Promise<number> {
   const program = new Command("hermitcrab").description("Move your AI setup and memory from one AI to another.").version(version);
   program.addCommand(act("port", "collect from one AI, save, and write to another", async (job) => {
     const pushed = await push(job);
+    if (isEmpty(pushed.contents)) {
+      terminal.say("Your store is empty, so nothing is written to Codex.");
+      return job.dry && pushed.open ? NEEDS_USER : DONE;
+    }
     return (await pull(job, pushed.contents, world.env)) || (job.dry && pushed.open) ? NEEDS_USER : DONE;
   }, [from().makeOptionMandatory(), to()]));
   program.addCommand(act("push", "collect what's new and save what you accept", async (job) => ((await push(job)).open && job.dry ? NEEDS_USER : DONE), [from().default("claude-code")]));
   program.addCommand(act("pull", "write what's saved to an AI", async (job) => {
     const contents = await job.store.read();
-    if (contents.setup.size === 0 && contents.facts.length === 0 && contents.version.general.length === 0) {
+    if (isEmpty(contents)) {
       terminal.say("Your store is empty, so there's nothing to write. Run this first: hermitcrab push");
       return NEEDS_USER;
     }
@@ -84,12 +88,12 @@ export async function run(args: string[], world: World): Promise<number> {
       terminal.say("Two computers changed the same things in your store. Nothing was written. Choose between them first with: hermitcrab push");
       return NEEDS_USER;
     }
-    return (await pull(job, contents, world.env)) ? NEEDS_USER : DONE;
+    return (await pull(job, contents, world.env, "- What was left out while collecting: see hermitcrab status")) ? NEEDS_USER : DONE;
   }, [to()]));
   program.addCommand(act("status", "show what changed, and write nothing", async (job) => {
     await push(job);
     const contents = await job.store.read();
-    if (contents.version.general.length > 0 && contents.clashes.length === 0 && !contents.factClashes) await pull(job, contents, world.env);
+    if (!isEmpty(contents) && contents.clashes.length === 0 && !contents.factClashes) await pull(job, contents, world.env);
     return DONE;
   }, [], false));
   program.addCommand(act("undo", "take back the last pull", undo));
@@ -119,16 +123,22 @@ export async function run(args: string[], world: World): Promise<number> {
 /** A run that only looks. It doesn't take the lock or put anything back, since that would write. */
 async function look(job: Job, fn: (job: Job) => Promise<number>): Promise<number> {
   const cut = await wasCutOff(job);
-  if (cut) job.terminal.say("An earlier run was cut off while it wrote to Codex. The next pull, port or undo in a terminal puts those files back first.");
+  if (cut) job.terminal.say("An earlier run was cut off while it wrote to Codex. The next run in a terminal puts those files back first.");
   const code = await fn(job);
   if (code === NEEDS_USER) job.terminal.say("\nNothing was saved or written. Run this in a terminal, without --dry-run, to decide.");
   return cut && code === DONE ? NEEDS_USER : code;
 }
 
-async function putBackCutOff(job: Job): Promise<void> {
+/** Nothing was ever saved. A store that was emptied since still has things to take out of an AI. */
+const isEmpty = ({ setup, facts, version }: Contents) => setup.size === 0 && facts.length === 0 && version.general.length === 0 && version.personal.length === 0;
+
+const names = (files: string[]) => files.map((path) => `~/${oneLine(path)}`).join(", ");
+
+async function finishCutOff(job: Job): Promise<void> {
   if (!(await wasCutOff(job))) return;
-  const files = await recover(job);
-  job.terminal.say(`An earlier run was cut off. Hermitcrab put back what it had written so far${files.length > 0 ? `: ${files.map((path) => `~/${path}`).join(", ")}` : ""}.`);
+  const { restored, skipped } = await putBackCutOff(job);
+  job.terminal.say(`An earlier run was cut off. Hermitcrab put back what it had written so far${restored.length > 0 ? `: ${names(restored)}` : ""}.`);
+  if (skipped.length > 0) job.terminal.say(`These changed since, so they were left as they are now. They may still hold what that run wrote: ${names(skipped)}.`);
 }
 
 /** This version only knows the usual folders. Reading others by mistake would look as if everything was removed. */
@@ -146,14 +156,14 @@ async function undo(job: Job): Promise<number> {
     terminal.say("There's nothing to undo.");
     return DONE;
   }
-  terminal.say([`The last pull, on ${last.time.slice(0, 10)}, wrote:`, ...last.files.map((path) => `  ~/${path}`)].join("\n"));
+  terminal.say([`The last pull was on ${last.time.slice(0, 10)}.`, "Undoing it would:", ...last.files.map(({ path, isNew }) => `  ${isNew ? "delete  " : "put back"}  ~/${oneLine(path)}`)].join("\n"));
   if (dry) return NEEDS_USER;
-  if ((await askOr(terminal, "Nothing was put back.", `Put back ${last.files.length === 1 ? "this file" : `these ${last.files.length} files`} as before?`, [{ key: "y", label: "yes" }, { key: "n", label: "no" }])) !== "y") {
+  if ((await askOr(terminal, "Nothing was put back.", `Put back everything as it was before (${count(last.files.length, "file")})?`, [{ key: "y", label: "yes" }, { key: "n", label: "no" }])) !== "y") {
     terminal.say("Nothing was changed.");
     return DONE;
   }
   const { restored, skipped } = (await undoLast(job)) ?? { restored: [], skipped: [] };
-  terminal.say(`Done: ${count(restored.length, "file")} put back. Your store stays as it is.`);
-  if (skipped.length > 0) terminal.say(["These changed since then, so they were left alone:", ...skipped.map((path) => `  ~/${path}`)].join("\n"));
+  terminal.say(`Done: ${count(restored.length, "file")} as before. Your store stays as it is.`);
+  if (skipped.length > 0) terminal.say(["These changed since then, so they were left alone:", ...skipped.map((path) => `  ~/${oneLine(path)}`)].join("\n"));
   return DONE;
 }

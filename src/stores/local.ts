@@ -1,5 +1,6 @@
 import { chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import { say, tidy } from "../core/match.ts";
 import { mergeSetup, sameEntry } from "../core/merge.ts";
 import type { Contents, Fact, KeyRef, Store, Version } from "../core/types.ts";
 import { combineText } from "../machine/combine.ts";
@@ -120,5 +121,16 @@ function joinFacts(base: Fact[], older: Fact[], newer: Fact[]): { facts: Fact[];
     facts.push(joined);
     if (clash) clashes.push([joined, one]);
   }
-  return { facts, clashes };
+  return { facts: joinTwins(facts, new Set(clashes.flat().map((fact) => fact.id))), clashes };
+}
+
+/** One fact that two computers each added. The lower id stays, so every computer picks the same one. */
+function joinTwins(facts: Fact[], open: Set<string>): Fact[] {
+  const out = new Map<string, Fact>();
+  for (const fact of [...facts].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const key = fact.status === "active" && !open.has(fact.id) ? `${fact.scope}\n${fact.home}\n${tidy(say(fact))}` : fact.id;
+    const twin = out.get(key);
+    out.set(key, twin ? { ...twin, sources: [...new Map([...twin.sources, ...fact.sources].map((source) => [`${source.ai}\n${source.ref}`, source])).values()], replaces: [...new Set([...twin.replaces, ...fact.replaces])], updated: twin.updated > fact.updated ? twin.updated : fact.updated } : fact);
+  }
+  return [...out.values()];
 }

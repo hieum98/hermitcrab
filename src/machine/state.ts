@@ -9,27 +9,34 @@ import { readJson, writeJson, writeSafely } from "./folder.ts";
 const State = z.object({
   /** The setup as this computer had it at the last push. Contents stand in base/, named by hash. */
   files: z.record(z.string(), z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/), executable: z.boolean() })),
-  /** Facts this computer's own files held at the last push: id -> a print of the text that stood there. */
-  facts: z.record(z.string(), z.string()),
+  /** Facts this computer's own files held at the last push: id -> a print of the text that stood there, and where. */
+  facts: z.record(z.string(), z.object({ print: z.string(), ref: z.string() })),
 });
+
+export interface Seen {
+  print: string;
+  ref: string;
+}
 
 /** What this computer and the store last agreed on. */
 export interface Agreed {
   files: Files;
-  facts: Map<string, string>;
+  facts: Map<string, Seen>;
 }
 
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const statePath = (machine: string) => join(machine, "state.json");
 
 /** Null on a computer that never pushed. */
-export async function readState(machine: string): Promise<Agreed | null> {
+export async function readState(machine: string, again = true): Promise<Agreed | null> {
   const state = await readJson(statePath(machine), State);
   if (!state) return null;
   const files: Files = new Map();
   for (const [path, entry] of Object.entries(state.files)) {
     const from = join(machine, "base", entry.hash);
     const bytes = await readFile(from).catch(() => null);
+    // A run that only looks takes no lock, so a push may just have cleaned up. Then a second look helps.
+    if (!bytes && again) return readState(machine, false);
     if (!bytes || hash(bytes) !== entry.hash) {
       throw new UserError("damaged", `${from} is damaged or missing, so Hermitcrab stopped. Nothing was changed. Put it back, or delete ${statePath(machine)} to compare everything afresh.`);
     }

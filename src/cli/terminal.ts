@@ -15,8 +15,11 @@ export const askOr = (terminal: Terminal, stopped: string, question: string, cho
     throw error instanceof Stopped ? new Stopped(`Stopped. ${stopped}`) : error;
   });
 
-/** Takes out control signs, so that text from a file can't move the cursor or hide itself, and anything that looks like a key. */
-export const safe = (text: string): string => hideKeys(text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "\u00b7"));
+/**
+ * Takes out control signs and invisible ones, so that text from a file can't move the cursor or hide itself, and anything
+ * that looks like a key. Two invisible signs stay, because emoji and some languages need them.
+ */
+export const safe = (text: string): string => hideKeys(text.replace(/(?![\n\t\u200c\u200d])[\p{Cc}\p{Cf}\u2028\u2029]/gu, "\u00b7"));
 
 /** The real terminal. */
 export function terminal(input: NodeJS.ReadStream, output: NodeJS.WriteStream): Terminal {

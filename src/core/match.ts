@@ -69,7 +69,10 @@ function readWith(found: Found[]): (source: Source) => boolean {
 export function matchFacts(found: Found[], saved: Fact[], wasRead: (source: Source) => boolean = readWith(found)): Matched {
   const got: Matched = { hidden: [], same: [], updates: [], pairs: [], fresh: [], gone: [] };
   const seen = new Set<string>();
+  // What holds everywhere needs no second record for one project.
+  const everywhere = new Set(found.filter((item) => item.scope === "all").map((item) => tidy(say(item))));
   const once = found.filter((item) => {
+    if (item.scope !== "all" && everywhere.has(tidy(say(item)))) return false;
     const key = `${item.scope}\n${tidy(say(item))}`;
     return !seen.has(key) && seen.add(key);
   });
@@ -82,7 +85,8 @@ export function matchFacts(found: Found[], saved: Fact[], wasRead: (source: Sour
   for (const item of once) {
     const text = tidy(say(item));
     const rejected = saved.find((fact) => fact.status === "rejected" && reaches(fact, item) && tidy(say(fact)) === text);
-    const same = active.find((fact) => reaches(fact, item) && tidy(say(fact)) === text);
+    const alike = active.filter((fact) => reaches(fact, item) && tidy(say(fact)) === text);
+    const same = alike.find((fact) => fact.scope === item.scope) ?? alike[0];
     if (rejected) got.hidden.push(item);
     else if (same) {
       got.same.push({ fact: same, found: item });

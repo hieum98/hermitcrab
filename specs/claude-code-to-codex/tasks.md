@@ -26,6 +26,7 @@
 
 ## Milestone 4
 - [x] T18. Tests for R27 to R33; see them fail; lock. 026eda8d8b5ec9de0c22e458aa82801607883386
-- [ ] T19. State, naming and showing changes, the terminal. (R27, R31)
-- [ ] T20. `push`: compare, ask, hold back keys, save. (R27, R31, R32)
-- [ ] T21. `pull`, `port`, `status`, `undo`. (R28 to R31, R33)
+- [x] T19. State, naming and showing changes, the terminal. (R27, R31) 7ed487f8bb2e9ae4aadd9c76f995df4c8a2a9304
+- [x] T20. `push`: compare, ask, hold back keys, save. (R27, R31, R32) 7ed487f8bb2e9ae4aadd9c76f995df4c8a2a9304
+- [x] T21. `pull`, `port`, `status`, `undo`. (R28 to R31, R33) 7ed487f8bb2e9ae4aadd9c76f995df4c8a2a9304
+- [ ] T22. Fix the reviewer's flags I1 to I17, tests first. (R27 to R33)
