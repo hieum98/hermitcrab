@@ -48,10 +48,10 @@ describe("R5: @path lines", () => {
     expect(got.text).toBe("```\n@two.md\n```\nuse `@two.md` here\n");
   });
 
-  it("test_r5_a_file_named_inside_a_sentence_is_reported", async () => {
-    const got = await run({ ".claude/CLAUDE.md": "See @two.md for more, or ask @alice.\n", ".claude/two.md": "TWO\n" });
-    expect(got.text).toBe("See @two.md for more, or ask @alice.\n");
-    expect(got.leftOut.map((l) => l.item)).toEqual(["@two.md"]);
+  it("test_r5_a_file_named_inside_a_sentence_follows_at_the_end", async () => {
+    const got = await run({ ".claude/CLAUDE.md": "See @two.md for more, or ask @alice.\nLast line.\n", ".claude/two.md": "TWO\n" });
+    expect(got.text).toBe("See @two.md for more, or ask @alice.\nLast line.\n\nThis is @two.md, named above:\n\nTWO\n");
+    expect(got.leftOut).toEqual([]);
   });
 
   it("test_r5_files_outside_the_home_are_not_read", async () => {

@@ -1,4 +1,4 @@
-<!-- from: spec.md@48bcc815 core.md@e66a76f8 brief.md@a3397d45 -->
+<!-- from: spec.md@457e45a0 core.md@e66a76f8 brief.md@a3397d45 -->
 # Tasks
 
 ## Milestone 1
@@ -32,3 +32,7 @@
 - [x] T22. Fix the reviewer's flags I1 to I17, tests first. (R27 to R33) 460c45f80252c22d9f3353d3dbef221e6899faad
 - [x] T23. Fix the second reviewer's flags J1 to J13, tests first: memory is compared line by line. (R20, R27, R30, R32, R33) bdb19c2d7c32e033c1d9c59827c775cf5ceeaf2b
 - [x] T24. The packet, `review.md`. 9a485b64df6a78ac6528cb218fd5958e39290dca
+
+## Answers to the review
+- [x] T25. Secretlint's rules under our own. (R4, R32)
+- [x] T26. `CLAUDE.md` and `AGENTS.md` whole, with files named inside a sentence. (R5, R25)

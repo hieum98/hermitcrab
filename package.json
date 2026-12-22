@@ -28,6 +28,7 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@secretlint/core": "14.1.0",
     "commander": "15.1.0",
     "fflate": "0.8.4",
     "rulesync": "53.1.0",

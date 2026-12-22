@@ -1,7 +1,8 @@
 import { lstat, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Fact, Found, LeftOut, Source } from "../../core/types.ts";
-import { NOT_A_KEY, noteHoldsKey } from "../../guard/keys.ts";
+import { NOT_A_KEY } from "../../guard/keys.ts";
+import { noteWithKey } from "../../guard/scanner.ts";
 import { decodeExactly, readOrNull, readTree, splitFrontmatter } from "../files.ts";
 
 const AI = "claude-code";
@@ -66,14 +67,14 @@ export async function collectMemory(realHome: string, today: string): Promise<Me
       const { data, body } = splitFrontmatter(text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n"));
       const type = String(data.type ?? (data.metadata as { type?: unknown } | undefined)?.type ?? "");
       const about = type === "user" || type === "feedback";
-      passages(body, path === "MEMORY.md").forEach(({ text: passage, under }, n) => {
-        if (noteHoldsKey(under ? `${under}: ${passage}` : passage)) {
+      for (const [n, { text: passage, under }] of passages(body, path === "MEMORY.md").entries()) {
+        if (await noteWithKey(under ? `${under}: ${passage}` : passage)) {
           memory.held.add(slug);
           memory.leftOut.push({ item: `memory of ${project}: ${path}, item ${n + 1}`, reason: `It looks like it holds a key, so it was held back. If it doesn't, add ${NOT_A_KEY} to that line.` });
-          return;
+          continue;
         }
         memory.found.push({ text: passage, ...(under && { under }), kind: kindOf(type, passage), scope: about ? "all" : `project:${project}`, source: { ai: AI, ref: `${ref}#${n}`, date: today }, project });
-      });
+      }
     }
   }
   return memory;

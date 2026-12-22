@@ -84,3 +84,11 @@ Verdict: all fixed as task T23: 26 tests, 23 seen failing first. J2 to J7 had on
 - Found on the way: a snapshot's check sum depended on the order of a fact's fields. Fixed; the locked store tests cover it.
 - Locked-test change, minutes after locking: `review-5.test.ts`, the random test. Its made-up user answered "never ask again" to questions that don't offer it, and a skipped answer wasn't counted as skipped. The assertions stay. No reviewer has checked this one.
 - Checked with the reviewer's own random test: 360 homes with memory and 24 whole homes, six rounds each. The failures it found before are gone. Four remarks are left, all as designed: a fact the user moved to one project stays there when edited, and a replaced text is offered again once its replacement is gone.
+
+## Hieu's answers to the review, 2026-12-22
+Hieu: "Questions: as your rec but shouldn't cut the agent.md or Claude.md we should read all. [...] Commit it."
+- T24 committed first, on this computer only: one commit per task.
+- T25. `@secretlint/core` 14.1.0, which holds the rules itself; the old preset package is deprecated. 14.1.0 and not 15.1.0, since that one is two days old. Its rules run besides ours, never instead. Left out: the rule that lets a comment switch the others off. Over 5,520 files of open source projects it added no false alarm, once examples like `glpat-xxxx` were let through.
+- T26. A file named inside a sentence now follows at the end, under a line that names it. A name inside an example set in by four spaces stays a name. Checked with a 200 KB `AGENTS.md` in the real Codex 0.179.0: every line is loaded, and the project's own file too.
+- Locked tests changed, both because the spec changed: `imports.test.ts` (R5, the file named inside a sentence) and `package.test.ts` (Secretlint allowed in `guard`). 12 new tests in `answers.test.ts`, 10 seen failing first.
+- No reviewer has looked at T25 and T26.

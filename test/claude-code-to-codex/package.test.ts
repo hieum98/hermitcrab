@@ -11,7 +11,7 @@ const root = new URL("../..", import.meta.url).pathname;
 /** Folder -> what it may import: other folders of ours, and packages. From the blueprint. */
 const ALLOWED: Record<string, { ours: string[]; packages: RegExp }> = {
   core: { ours: [], packages: /^zod$/ },
-  guard: { ours: ["core"], packages: /^$/ },
+  guard: { ours: ["core"], packages: /^@secretlint\/core(\/builtin)?$/ },
   bridge: { ours: ["core"], packages: /^(node:|rulesync$)/ },
   machine: { ours: ["core"], packages: /^(node:|zod$)/ },
   connectors: { ours: ["core", "bridge", "guard"], packages: /^(node:|yaml$|smol-toml$|fflate$)/ },

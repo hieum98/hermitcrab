@@ -25,7 +25,9 @@ A developer runs one command and their Claude Code setup and memory work in Code
   - `env.GITHUB_TOKEN = <key>` -> `${GITHUB_TOKEN}`; `Authorization: Bearer <key>` on server `remote` -> `Bearer ${REMOTE_AUTHORIZATION}`; two servers with the same name and different values -> `X` and `X_2`; an existing `${VAR}` is kept.
   - IF an argument or address looks like it holds a key, THE SYSTEM SHALL leave that server out and say why, without showing the key.
   - Property: for any planted value, it is in no output, warning or error.
+  - Secretlint's rules run besides Hermitcrab's own, over everything that would be saved.
 - R5. WHEN an instruction file has an `@path` line, THE SYSTEM SHALL put that file's text in its place, once, up to 4 levels deep.
+  - a file named inside a sentence, like "See @docs/setup.md" -> its text follows at the end, under a line that names it, since Claude Code loads it too.
   - a loop -> stops; a missing file -> the line stays and is reported; `@path` inside a code block -> left alone; a file outside the home's `.claude` folder and the home itself -> not read, reported.
 - R6. WHEN a Codex plan is made, THE SYSTEM SHALL return the changes without writing any, each with the current file's hash and the commands it would let Codex run.
 - R7. WHEN Codex already has the user's own content, THE SYSTEM SHALL keep every line of it.
@@ -66,14 +68,15 @@ A developer runs one command and their Claude Code setup and memory work in Code
   - a file the user edited since -> left alone and named. Property: apply then undo gives the same home, for any plan.
 
 ### Milestone 3: memory
-- R23. WHEN Claude Code memory is collected, THE SYSTEM SHALL turn each bullet or short paragraph into one fact with its place, and keep a longer passage (over 500 characters) whole as one note.
+- R23. WHEN Claude Code memory is collected, THE SYSTEM SHALL turn each bullet or short paragraph into one fact with its place, and keep a longer passage (over 500 characters) whole as one note. Each fact keeps the heading it stood under, since a heading like "Never do these" turns the lines below it around.
   - a file with 3 bullets -> 3 facts; a file about the user or how to work with them (its type is `user` or `feedback`) -> scope `all`; any other -> scope `project:<name>`; one bullet edited, collected again -> one update, not a new fact; the index file `MEMORY.md` -> its link lines are skipped, its other lines are read.
   - text that looks like a key -> held back and reported without the key.
 - R24. WHEN facts are written for Codex, THE SYSTEM SHALL put a block of at most 4 KB in `AGENTS.md` and the rest in a skill named `about-me`.
   - 500 facts -> block at most 4,096 bytes, no fact cut in the middle, every active fact in the block or the skill. Order: instructions, then preferences, newest first.
   - The block itself says what `about-me` holds and when to open it, because Codex shows the model only a skill's name.
   - a project fact -> only in the skill, under that project's name. Retired and rejected facts -> nowhere.
-- R25. IF `AGENTS.md` would pass 32 KiB, THE SYSTEM SHALL say so before writing, since Codex cuts it there.
+- R25. THE SYSTEM SHALL read `CLAUDE.md` and `AGENTS.md` whole and carry them whole, never shortened, whatever their size. IF `AGENTS.md` would pass 32 KiB, THE SYSTEM SHALL say so before writing, since Codex shows a warning above that.
+  - a 200 KB `CLAUDE.md` with files it pulls in -> every line arrives in `AGENTS.md`, and the real Codex loads them all.
 - R26. WHEN Claude Code or Codex files are collected after a pull, THE SYSTEM SHALL skip everything Hermitcrab itself wrote.
   - push after pull -> no text from the personal store appears as setup.
 
@@ -107,6 +110,13 @@ Found by running the tools, 2026-12-22:
 - C4. rulesync writes a local server's key reference in a form Codex passes on literally. So Hermitcrab writes `env_vars`.
 - C5. foxpack keeps only the "about you" half of custom instructions. So our copy adds the other half.
 - C6. Codex 0.179.0 leaves skill descriptions out of what the model sees (`omit_skill_descriptions` is on by default). So the block in `AGENTS.md` has to say when to open `about-me`.
+
+Answers to the review of 2026-12-22 (Hieu: "Questions: as your rec but shouldn't cut the agent.md or Claude.md we should read all." and "Commit it."):
+- ADDED to R4: Secretlint's rules besides our own.
+- MODIFIED R5: a file named inside a sentence arrives too. Before, it was only listed.
+- MODIFIED R23: a fact keeps its heading.
+- MODIFIED R25: both files are read and carried whole. The reason for the warning is corrected: Codex 0.179.0 warns above 32 KiB and reads the file in the home folder whole.
+- The two new wishes in the same message, Codex checking itself after a sync and syncing chats, get specs of their own.
 
 Decided by the agent, open to Hieu's veto:
 - D1. Same name on both sides (skill, server, subagent): the user's Codex version stays, and the clash is listed.

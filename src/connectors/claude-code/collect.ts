@@ -131,7 +131,7 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
 
   // Only the servers are taken from ~/.claude.json: that file also holds account details and history.
   const account = await json(join(realHome, ".claude.json"), "~/.claude.json", (item, reason) => missed(item, "mcp.jsonc", reason));
-  const named = nameKeys(account?.mcpServers);
+  const named = await nameKeys(account?.mcpServers);
   leftOut.push(...named.leftOut);
   unread.push(...named.held.map((name) => `servers/${name}`));
   setup.keys = named.keys;

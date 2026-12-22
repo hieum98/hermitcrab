@@ -7,7 +7,8 @@ import { say as factText } from "../core/match.ts";
 import { sameEntry } from "../core/merge.ts";
 import { joinServers, splitServers } from "../core/servers.ts";
 import { UserError, type Contents, type Fact, type Setup, type Store } from "../core/types.ts";
-import { holdsKnownKey, lineWithKey, NOT_A_KEY, noteHoldsKey, textToScan } from "../guard/keys.ts";
+import { holdsKnownKey, NOT_A_KEY, textToScan } from "../guard/keys.ts";
+import { keyLine, noteWithKey, scanForKeys } from "../guard/scanner.ts";
 import { readState, writeState } from "../machine/state.ts";
 import { compare, type Comparison, type Question } from "./compare.ts";
 import type { Terminal } from "./run.ts";
@@ -44,7 +45,7 @@ export async function push(job: Job): Promise<Pushed> {
   const memory = await collectMemory(home, today);
   const allowed = new Set<string>();
   const heldBack = (await holdBack(setup, home, allowed)) || memory.leftOut.some((l) => l.reason.includes(NOT_A_KEY));
-  checkNames(setup, memory);
+  await checkNames(setup, memory);
 
   const settled = await settleStore(before, terminal, dry);
   const found = await compare(setup, memory, settled.contents, last, today);
@@ -66,7 +67,7 @@ export async function push(job: Job): Promise<Pushed> {
 
   let contents: Contents = settled.contents;
   if (settled.questions > 0 || differs(next, settled.contents)) {
-    checkAll(next, before, allowed);
+    await checkAll(next, before, allowed);
     contents = { setup: next.setup, keys: next.keys, facts: next.facts, clashes: [], version: await store.write(next, before.version) };
     terminal.say("\nSaved to your store on this computer.");
   } else if (open) terminal.say("\nNothing was saved.");
@@ -85,14 +86,15 @@ function differs(next: Pick<Contents, "setup" | "keys" | "facts">, now: Contents
 async function holdBack(setup: Setup, home: string, allowed: Set<string>): Promise<boolean> {
   const held = new Set<string>();
   for (const [path, entry] of setup.files) {
-    if (lineWithKey(textToScan(entry.bytes)) === null) continue;
+    const text = textToScan(entry.bytes);
+    if ((await keyLine(text)) === null) continue;
     const place = path.startsWith("skills/") ? `${unitOf(path)}: ${path.split("/").slice(2).join("/")}` : unitOf(path);
     // The collected copy has a header of its own, so the line is looked up in the user's file.
     const from = path === "rules/CLAUDE.md" ? "CLAUDE.md" : path.replace(/^subagents\//, "agents/");
     const own = textToScan(await readFile(join(home, ".claude", from)).catch(() => new Uint8Array()));
-    const line = lineWithKey(own);
+    const line = await keyLine(own);
     // The converter drops comments at the top of a file, so the user's mark can be missing in the collected copy.
-    if (line === null && own.includes(NOT_A_KEY) && !holdsKnownKey(textToScan(entry.bytes))) {
+    if (line === null && own.includes(NOT_A_KEY) && !(await holdsShape(text))) {
       allowed.add(path);
       continue;
     }
@@ -107,18 +109,21 @@ async function holdBack(setup: Setup, home: string, allowed: Set<string>): Promi
 
 const stop = (what: string) => new KeyFound(`${what} looks like it holds a key, so Hermitcrab stopped. Nothing was saved. Change that, then run this again.`);
 
+/** Whether a text holds a key of a kind that's known by its shape. */
+const holdsShape = async (text: string) => holdsKnownKey(text) || (await scanForKeys(text)).length > 0;
+
 /** Names go into the store as they are, so a key in one can't be held back. Only well-known shapes count: a project may have any name. */
-function checkNames(setup: Setup, memory: Memory): void {
-  for (const path of setup.files.keys()) if (holdsKnownKey(path)) throw stop(`The name of a ${unitOf(path).split(" ")[0]?.replace(/s$/, "")} file`);
-  for (const key of setup.keys) if (holdsKnownKey(key.name) || holdsKnownKey(key.usedBy)) throw stop("The name of a server or of one of its variables");
-  for (const { source } of memory.found) if (holdsKnownKey(source.ref)) throw stop("The name of a memory file, or of its project's folder in ~/.claude/projects,");
+async function checkNames(setup: Setup, memory: Memory): Promise<void> {
+  for (const path of setup.files.keys()) if (await holdsShape(path)) throw stop(`The name of a ${unitOf(path).split(" ")[0]?.replace(/s$/, "")} file`);
+  for (const key of setup.keys) if (await holdsShape(`${key.name}\n${key.usedBy}`)) throw stop("The name of a server or of one of its variables");
+  for (const ref of new Set(memory.found.map(({ source }) => source.ref.replace(/#\d+$/, "")))) if (await holdsShape(ref)) throw stop("The name of a memory file, or of its project's folder in ~/.claude/projects,");
 }
 
 /** Looks once more at everything that's new, right before it's saved. */
-function checkAll(next: Pick<Contents, "setup" | "facts">, before: Contents, allowed: Set<string>): void {
+async function checkAll(next: Pick<Contents, "setup" | "facts">, before: Contents, allowed: Set<string>): Promise<void> {
   const old = new Map(before.facts.map((fact) => [fact.id, factText(fact)]));
-  for (const [path, entry] of next.setup) if (!allowed.has(path) && !sameEntry(before.setup.get(path), entry) && lineWithKey(textToScan(entry.bytes)) !== null) throw stop(fileName(path));
-  if (next.facts.some((fact) => old.get(fact.id) !== factText(fact) && noteHoldsKey(factText(fact)))) throw stop("Something in memory");
+  for (const [path, entry] of next.setup) if (!allowed.has(path) && !sameEntry(before.setup.get(path), entry) && (await keyLine(textToScan(entry.bytes))) !== null) throw stop(fileName(path));
+  for (const fact of next.facts) if (old.get(fact.id) !== factText(fact) && (await noteWithKey(factText(fact)))) throw stop("Something in memory");
 }
 
 /** Two computers may have saved at the same time. The user picks, before anything else is compared. */

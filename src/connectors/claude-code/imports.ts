@@ -1,4 +1,4 @@
-import { readFile, realpath } from "node:fs/promises";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { LeftOut } from "../../core/types.ts";
 import { decodeExactly, splitFrontmatter, withoutOurs } from "../files.ts";
@@ -17,7 +17,8 @@ export interface Inlined {
 }
 
 /**
- * Codex doesn't know Claude Code's `@path` lines, so each one is replaced by the file's text.
+ * Codex doesn't know Claude Code's `@path`, so the file's text goes in its place. Claude Code also loads a file that's
+ * named inside a sentence. Its text can't stand there, so it follows at the end, under a line that names it.
  * A file arrives once, even when several lines or a loop ask for it: `seen` holds the files that already did.
  */
 export async function inlineImports(file: string, home: string, seen = new Set<string>()): Promise<Inlined> {
@@ -27,11 +28,11 @@ export async function inlineImports(file: string, home: string, seen = new Set<s
   seen.add(await realpath(file));
 
   /** The file a path means, or why it can't be used. */
-  const find = async (path: string, from: string): Promise<{ real: string } | { reason: string }> => {
+  const find = async (path: string, from: string): Promise<{ real: string } | { reason: string; missing?: true }> => {
     const plain = path.replaceAll("\\ ", " ");
     const full = plain.startsWith("~/") ? join(home, plain.slice(2)) : isAbsolute(plain) ? plain : resolve(dirname(from), plain);
     const real = await realpath(full).catch(() => null);
-    if (!real) return { reason: "There's no such file. The line was kept as it is." };
+    if (!real) return { reason: "There's no such file. The line was kept as it is.", missing: true };
     if (!real.startsWith(top + sep)) return { reason: "The file is outside your home folder, so it wasn't read. The line was kept as it is." };
     return { real };
   };
@@ -48,14 +49,25 @@ export async function inlineImports(file: string, home: string, seen = new Set<s
     }
     const lines = own.text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
     const out: string[] = [];
+    const named: string[] = [];
     let fence = "";
+    let list = false; // inside a list, four spaces mean a deeper item and not an example
+    let code = false; // an example set in by four spaces, which can only start after an empty line
+    let blank = true;
     for (const line of lines) {
+      const deep = /^(?: {4}|\t)/.test(line);
+      if (line.trim()) {
+        if (/^\s*(?:[-*+]|\d+[.)])\s/.test(line) && (list || !deep)) list = true;
+        else if (/^\S/.test(line) && blank) list = false;
+        code = deep && !list && (blank || code);
+      }
+      blank = !line.trim();
       const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
       if (mark && (!fence || (mark.startsWith(fence) && line.trim() === mark))) fence = fence ? "" : mark;
       const wanted = fence || mark ? undefined : OWN_LINE.exec(line)?.[1];
       if (!wanted) {
         out.push(line);
-        if (!fence && !mark) await mention(line, path);
+        if (!fence && !mark && !code) named.push(...[...line.replace(/`[^`]*`/g, "").matchAll(IN_SENTENCE)].map((match) => match[1] ?? ""));
         continue;
       }
       const found = await find(wanted, path);
@@ -77,15 +89,33 @@ export async function inlineImports(file: string, home: string, seen = new Set<s
         } else out.push(...text.replace(/\n$/, "").split("\n"));
       }
     }
-    return out.join("\n");
+    let text = out.join("\n");
+    for (const name of named) text += await follow(name, path, depth);
+    return text;
   };
 
-  /** Claude Code also loads a file named inside a sentence. Pulling it in there would break the sentence. */
-  const mention = async (line: string, from: string): Promise<void> => {
-    for (const [, path = ""] of line.replace(/`[^`]*`/g, "").matchAll(IN_SENTENCE)) {
-      const found = await find(path, from);
-      if ("real" in found && !seen.has(found.real)) leftOut.push({ item: `@${path}`, reason: "It's named inside a sentence, so its text wasn't pulled in. Codex won't load it." });
+  /** What goes at the end for a file named inside a sentence. Nothing for a name that's no file, like "@alice". */
+  const follow = async (name: string, from: string, depth: number): Promise<string> => {
+    const found = await find(name, from);
+    if ("reason" in found) {
+      if (!found.missing) leftOut.push({ item: `@${name}`, reason: found.reason });
+      return "";
     }
+    if (seen.has(found.real) || !(await stat(found.real)).isFile()) return "";
+    if (depth === MAX_DEPTH) {
+      leftOut.push({ item: `@${name}`, reason: `It's more than ${MAX_DEPTH} files deep, which is where Claude Code stops too.` });
+      return "";
+    }
+    seen.add(found.real);
+    const got = await expand(found.real, depth + 1).catch((error: NodeJS.ErrnoException) => {
+      if (error.code) state.unread = true; // not opened this time, so nobody may take it for removed
+      leftOut.push({ item: `@${name}`, reason: "The file couldn't be read as text. The line that names it was kept." });
+      return "";
+    });
+    if (!got.trim()) return "";
+    const fence = "`".repeat(Math.max(3, ...(got.match(/`{3,}/g) ?? []).map((run) => run.length + 1)));
+    const body = /\.(?:md|markdown|txt)$/i.test(found.real) ? got.trimEnd() : `${fence}\n${got.trimEnd()}\n${fence}`;
+    return `\nThis is @${name}, named above:\n\n${body}\n`;
   };
 
   const text = await expand(file, 0);

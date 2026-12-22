@@ -1,5 +1,6 @@
 import type { KeyRef, LeftOut } from "../../core/types.ts";
 import { commandHoldsKey } from "../../guard/keys.ts";
+import { scanForKeys } from "../../guard/scanner.ts";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -13,7 +14,7 @@ const KNOWN = new Set(["type", "command", "args", "env", "url", "headers"]);
  * Takes the MCP servers out of ~/.claude.json. Every env and header value is treated as a key:
  * only a name for it comes back, like ${GITHUB_TOKEN}.
  */
-export function nameKeys(raw: unknown): { servers: Record<string, Json>; keys: KeyRef[]; leftOut: LeftOut[]; held: string[] } {
+export async function nameKeys(raw: unknown): Promise<{ servers: Record<string, Json>; keys: KeyRef[]; leftOut: LeftOut[]; held: string[] }> {
   const held: string[] = []; // can't be read this time, which isn't the same as removed
   const servers: Record<string, Json> = {};
   const keys: KeyRef[] = [];
@@ -38,7 +39,7 @@ export function nameKeys(raw: unknown): { servers: Record<string, Json>; keys: K
       continue;
     }
     const args = Array.isArray(server.args) ? server.args.map(String) : [];
-    if (commandHoldsKey([String(server.command ?? ""), ...args]) || commandHoldsKey([String(server.url ?? "")])) {
+    if (commandHoldsKey([String(server.command ?? ""), ...args]) || commandHoldsKey([String(server.url ?? "")]) || (await scanForKeys([server.command, ...args, server.url].join("\n"))).length > 0) {
       held.push(name);
       leftOut.push({ item, reason: "Its command or address looks like it holds a key. Move the key to an environment variable, then run this again." });
       continue;

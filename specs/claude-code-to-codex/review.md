@@ -1,14 +1,11 @@
 # Review: Claude Code to Codex
 
-**Status.** All four milestones are built and all 33 requirements have passing tests. The run ended because no work is left. One issue came back three times, so it's a question below. Nothing was committed, published or run on your setup.
+**Status.** All four milestones are built and all 33 requirements have passing tests. The run ended because no work is left. It's committed on Claude's computer. Nothing was published or run on your setup.
 
-## Questions
-1. **Commit?** Local only, on Claude's computer: branch `sdd/claude-code-to-codex`, one message per task snapshot, plus one for this page. *Recommended: yes.* It changes no code.
-2. **How should keys be found?** Three reviews in a row (F1, H6, I1) found keys that my own rules let through. The known cases are fixed.
-   - a. Put Secretlint's rules under mine (`@secretlint/secretlint-rule-preset-recommend`, MIT, updated in November; not tried yet). *Recommended, before anything goes to GitHub.*
-   - b. Keep only my rules. No new dependency, but more misses are likely.
-   - Impact: `guard/keys.ts` and its tests. R4 and R32 stay as they are.
-3. **Two lines in the spec.** R25 says Codex cuts `AGENTS.md` at 32 KiB. The real Codex 0.179.0 reads the one in the home folder whole and only warns. And R23 should say that a fact keeps its heading, since "Never do these" turns the lines below it around. *Recommended: change both.* The code already works this way.
+## Questions, answered on 2026-12-22
+1. **Commit?** Yes. Done on this computer only, one commit per task.
+2. **How should keys be found?** Secretlint's rules run besides mine (T25). They added no false alarm over 5,520 open source files.
+3. **Two lines in the spec.** Both corrected. Hieu added that `CLAUDE.md` and `AGENTS.md` are always read whole. They are, and a file named inside a sentence comes along too (T26). A 200 KB `AGENTS.md` loads whole in the real Codex.
 
 ## Decided alone, riskiest first
 - MCP servers for Codex are written by my own code. rulesync wrote key references that Codex would take literally.
@@ -27,14 +24,16 @@
 | `memory`, key search | R23 | matched the test folder's own name | holds |
 | `cli-codes`, real terminal | R31 | the shell in between changed the exit code | holds |
 | `review-5`, random edits | R30 | its made-up user gave answers that weren't offered | not checked |
+| `imports`, a file named in a sentence | R5 | the spec changed with Hieu's answer | not checked |
+| `package`, who may use what | R4 | Secretlint is allowed in `guard` | not checked |
 
 ## Evidence
-- **469 tests pass**, 96.8% of lines covered. 36 source files (3,776 lines), 33 test files. About two hours, $0. Requirement by requirement: `coverage.md`.
+- **483 tests pass** after T25 and T26 (469 before, with 96.8% of lines covered). 36 source files (3,776 lines), 33 test files. About two hours, $0. Requirement by requirement: `coverage.md`.
 - The real Codex shows the ported rules, servers, memory and skills. The packed program ran a whole port in a real terminal.
 - A port, a push and an undo were each stopped at every single write. The next run always ended well.
 - 20 planted keys, four random sets: none in the store, the screen or Codex's files.
 - One edited skill and one edited fact: exactly two changes, and both reached Codex.
-- Five fresh reviews gave 72 flags. All are fixed but one, below. The fixes for the last 13 had no review of their own. A reviewer's random test (384 made-up homes, six rounds each) backs them.
+- Five fresh reviews gave 72 flags. All are fixed but one, below. The fixes for the last 13, and T25 and T26, had no review of their own. A reviewer's random test (384 made-up homes, six rounds each) backs them.
 
 ## Not checked
 macOS, Windows and the CI file; a signed-in Codex, or one starting a server; whether Codex loads a subagent; a real ChatGPT export; any real setup.
