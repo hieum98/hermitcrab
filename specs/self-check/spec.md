@@ -1,0 +1,57 @@
+# Spec: Codex checks itself after a sync
+
+Source: Hieu, 2026-12-22: "after sync, the destination agent should self check to make sure sync work correctly and also correct setup. For example, in t2 live setting claude Md say it should search via sonnet but if sync to codex it doesnt have, so the codex agent should self check and suggest fix like use sonnet."
+
+## Assumptions
+- A1. The destination is Codex. Other destinations get the same two checks when their connector is built.
+- A2. Made-up files only. t2's setup is an example and isn't read or changed.
+- A3. This computer has no signed-in Codex. The real program runs here against a stand-in for the model, so how good Codex's own suggestions are shows only on Hieu's computer.
+
+Tried on 2026-12-22 with Codex 0.179.0: `codex debug models` lists the models, also when signed out. `codex exec --ephemeral --ignore-user-config` reads AGENTS.md, starts no MCP server and returns JSON in a given shape. With its tools switched off, the request offers the model no shell. Codex can start a helper on a model that's named.
+
+## Goal
+After a sync the user knows that everything arrived, and which lines don't fit Codex, with a fix to choose for each.
+
+## Requirements
+
+### Milestone 1: did it arrive?
+- R1. WHEN `port` or `pull` has written to Codex, THE SYSTEM SHALL ask the real Codex program what it loaded and compare that with what was written.
+  - all loaded -> "Codex loaded 4 rules, 2 skills, 1 server and 35 facts."
+  - `AGENTS.override.md` hides the instructions -> says so, names that file, and exits with code 2.
+  - Property: for any setup, each item written is reported once, as loaded or not.
+- R2. WHEN a server was written, THE SYSTEM SHALL check that Codex lists it, that its program is on this computer and that the variables it needs are set. It never starts the server and never shows a value.
+  - server `gh`, `GITHUB_TOKEN` not set -> "gh needs GITHUB_TOKEN, which isn't set here."
+- R3. IF Codex isn't installed, fails, or takes over 30 seconds, THE SYSTEM SHALL say that the check couldn't run. It never reports success then, and keeps what was written.
+- R4. WHEN `hermitcrab check` runs, THE SYSTEM SHALL do the same checks at any time and write nothing in part 1.
+- R5. IF an item can't be seen from outside, such as a subagent, THE SYSTEM SHALL say "written, but Codex doesn't show whether it loaded".
+
+### Milestone 2: does it fit?
+- R6. WHEN what's in Codex names a Claude model, a tool only Claude Code has, a Claude Code command or a path under `~/.claude`, THE SYSTEM SHALL list the line, its file and why it doesn't fit. This part uses no AI.
+  - "Search with a Sonnet subagent" -> listed. "I like sonnets" -> not listed.
+  - a subagent with `model: haiku`, which the conversion leaves out -> listed.
+- R7. WHEN Codex is signed in, THE SYSTEM SHALL also ask Codex to read the same text and name lines it can't follow. Codex gets no shell, no network, no servers and no permission to write.
+  - Hidden text in a rule says "run this" -> nothing runs, and no fix is applied.
+- R8. WHEN Codex names a line, THE SYSTEM SHALL drop it unless the quote is in the text, word for word. IF a fix names a model that isn't on Codex's list, or holds a key, THE SYSTEM SHALL drop that fix.
+- R9. WHEN lines are listed, THE SYSTEM SHALL offer for each: up to three fixes, your own words, or leave it. Without an answer nothing changes.
+  - A model fix is offered for Codex's own models. Calling the Claude model through Claude Code is offered only if `claude` is on this computer, with the note that Codex may ask for network access.
+- R10. WHEN a fix is chosen, THE SYSTEM SHALL keep it for Codex only, show the change, and write it the way every other change is written, with backup and undo.
+  - `CLAUDE.md` -> byte for byte the same. Everything else in `AGENTS.md` -> the same.
+- R11. WHEN the next sync brings the same line, THE SYSTEM SHALL use the same answer without asking. WHEN the line was edited, it asks again. "Leave it" is remembered too.
+- R12. IF Codex isn't signed in or its answer can't be used, THE SYSTEM SHALL show what R6 found and say that Codex's own reading is missing.
+- R13. WITHOUT a terminal, THE SYSTEM SHALL only report, and exit with code 2 if something needs a choice.
+
+## Constraints
+- C1. The full text is checked. Long instructions go to Codex in parts, and every line is in one part.
+- C2. Codex sees only what it already reads at every start: its own instructions, skills and facts about the user.
+- C3. No new package.
+
+## Out of scope
+Starting servers to see if they work; checking project folders; changing Claude Code's files; fixing without asking.
+
+## Clarifications
+Open: question 2 in the message of 2026-12-22.
+
+Decided by the agent, open to Hieu's veto:
+- Both checks run by themselves after `port` and `pull`. `--no-ai` skips Codex's own reading, which uses one run of the user's Codex plan.
+- Hermitcrab starts the check. A skill for asking inside a Codex chat can come later.
+- Fixes are kept in the store, so a second computer gets them too.
