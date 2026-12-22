@@ -1,60 +1,103 @@
 import { sha256 } from "../files.ts";
 
-/** The comment marks around Hermitcrab's part of a file it shares with the user. */
-export interface Marks {
-  start: string;
-  /** The end mark also carries a hash of the part, so an edit by the user shows. */
-  end: (hash: string) => string;
-  endPattern: RegExp;
-}
+// Hermitcrab's part of a file it shares with the user stands between two comment lines.
+// The end line also says what Hermitcrab wrote, as hashes, so an edit by anyone else shows.
 
-export const markdownMarks = (name: string): Marks => ({
-  start: `<!-- hermitcrab:${name}:start -->`,
-  end: (hash) => `<!-- hermitcrab:${name}:end ${hash} -->`,
-  endPattern: new RegExp(`^<!-- hermitcrab:${name}:end ([0-9a-f]*) -->$`, "m"),
-});
+const unix = (text: string) => text.replace(/\r\n/g, "\n");
+const checksum = (text: string) => sha256(unix(text).trim()).slice(0, 12);
 
-export const tomlMarks: Marks = {
-  start: "# hermitcrab:start",
-  end: (hash) => `# hermitcrab:end ${hash}`,
-  endPattern: /^# hermitcrab:end ([0-9a-f]*)$/m,
-};
-
-export interface Split {
+export interface Found {
   /** The file without Hermitcrab's part. */
   own: string;
-  /** Hermitcrab's part, or null when there's none. */
-  part: string | null;
-  /** True when someone changed the part since Hermitcrab wrote it. */
-  edited: boolean;
   /** Where the part stood in `own`. */
   at: number;
+  /** What Hermitcrab wrote, or null when there's no part. */
+  part: string | null;
+  edited: boolean;
 }
 
-const checksum = (part: string) => sha256(part).slice(0, 12);
-
-export function split(text: string, marks: Marks): Split {
-  const from = text.startsWith(`${marks.start}\n`) ? 0 : text.indexOf(`\n${marks.start}\n`) + 1;
-  const none = { own: text, part: null, edited: false, at: text.length };
-  if (from === 0 && !text.startsWith(`${marks.start}\n`)) return none;
-  const rest = text.slice(from + marks.start.length + 1);
-  const end = marks.endPattern.exec(rest);
-  if (!end) return { ...none, edited: true }; // a start without an end: leave it all alone
-  const part = rest.slice(0, end.index).replace(/\n$/, "");
-  // Hermitcrab puts one empty line in front of its part.
-  const before = text.slice(0, from).replace(/\n\n$/, "\n");
-  const after = rest.slice(end.index + end[0].length).replace(/^\n/, "");
-  return { own: before + after, part, edited: checksum(part) !== end[1], at: before.length };
+function find(text: string, start: RegExp, end: RegExp): { before: string; part: string; after: string; note: string } | null {
+  const first = start.exec(text);
+  if (!first) return null;
+  const from = first.index + first[0].length;
+  const last = end.exec(text.slice(from));
+  if (!last) return null;
+  return {
+    // Hermitcrab puts one empty line in front of its part.
+    before: text.slice(0, first.index).replace(/(\r?\n)\r?\n$/, "$1"),
+    part: text.slice(from, from + last.index),
+    after: text.slice(from + last.index + last[0].length),
+    note: last[1] ?? "",
+  };
 }
 
-/** Puts a part into a file, where the old one stood or at the end. An empty part leaves only the user's text. */
-export function join(split: Split, part: string, marks: Marks): string {
-  if (!part) return split.own;
-  let before = split.own.slice(0, split.at);
+/** Puts lines into a file, in the kind of line end the file uses. */
+function place(own: string, at: number, block: string): string {
+  let before = own.slice(0, at);
   if (before && !before.endsWith("\n")) before += "\n";
-  if (before) before += "\n";
-  return `${before}${marks.start}\n${part}\n${marks.end(checksum(part))}\n${split.own.slice(split.at)}`;
+  if (before.replace(/^\uFEFF/, "")) before += "\n";
+  const all = before + block + own.slice(at);
+  return own.includes("\r\n") ? unix(all).replace(/\n/g, "\r\n") : all;
 }
 
-/** Text from the user can't contain a line that reads as one of the marks. */
-export const withoutMarks = (text: string): string => text.replace(/^(?:<!--|#) hermitcrab:.*$\n?/gm, "");
+// ---- Markdown: one part per name, kept or replaced as a whole.
+
+const startLine = (name: string) => `<!-- hermitcrab:${name}:start -->`;
+
+export function findPart(text: string, name: string): Found {
+  const got = find(text, new RegExp(`^${startLine(name)}\\r?\\n`, "m"), new RegExp(`^<!-- hermitcrab:${name}:end ([0-9a-f]*) -->(?:\\r?\\n|$)`, "m"));
+  if (!got) return { own: text, at: text.length, part: null, edited: false };
+  return { own: got.before + got.after, at: got.before.length, part: unix(got.part).trim(), edited: checksum(got.part) !== got.note };
+}
+
+export function putPart(found: Found, name: string, part: string): string {
+  if (!part) return found.own;
+  return place(found.own, found.at, `${startLine(name)}\n${part}\n<!-- hermitcrab:${name}:end ${checksum(part)} -->\n`);
+}
+
+/** Text from the user can't contain a line that is exactly one of the marks. */
+export const withoutMarks = (text: string): string => text.replace(/^<!-- hermitcrab:\w+:(?:start|end [0-9a-f]*) -->$\n?/gm, "");
+
+// ---- config.toml: a part made of one block per server. Codex adds its own servers in between.
+
+const TOML_START = /^# hermitcrab:start\r?\n/m;
+const TOML_END = /^# hermitcrab:end(?: (\{.*\}))?(?:\r?\n|$)/m;
+
+/** Takes out the blocks that are still as Hermitcrab wrote them: `part` holds those. Everything else is the user's. */
+export function findServers(text: string): Found {
+  const got = find(text, TOML_START, TOML_END);
+  if (!got) return { own: text, at: text.length, part: null, edited: false };
+  let wrote: Record<string, unknown> = {};
+  try {
+    wrote = JSON.parse(got.note) as Record<string, unknown>;
+  } catch {
+    // Without the note nothing counts as ours.
+  }
+  const isOurs = (block: { name: string; text: string }) => wrote[block.name] === checksum(block.text);
+  const all = blocks(got.part);
+  const kept = all.filter((block) => !isOurs(block)).map((block) => block.text).join("");
+  const ours = all.filter(isOurs).map((block) => unix(block.text).trim()).join("\n\n");
+  const own = kept.trim() ? `${got.before}${got.before && !/\n\r?\n$/.test(got.before) ? "\n" : ""}${kept.trimEnd()}\n${got.after}` : got.before + got.after;
+  return { own, at: kept.trim() ? own.length - got.after.length : got.before.length, part: ours, edited: false };
+}
+
+export function putServers(found: Found, part: string): string {
+  if (!part) return found.own;
+  const note = Object.fromEntries(blocks(`${part}\n`).map((block) => [block.name, checksum(block.text)]));
+  return place(found.own, found.at, `# hermitcrab:start\n${part}\n# hermitcrab:end ${JSON.stringify(note)}\n`);
+}
+
+/** Cuts TOML into blocks: each table under one server, with its sub-tables, or any other table. */
+function blocks(text: string): { name: string; text: string }[] {
+  const out: { name: string; text: string }[] = [];
+  for (const line of text.match(/[^\n]*\n|[^\n]+$/g) ?? []) {
+    const header = /^\s*\[\s*(.+?)\s*\]\s*(?:#.*)?\r?$/.exec(line.trimEnd())?.[1];
+    const server = header && /^mcp_servers\s*\.\s*("(?:[^"\\]|\\.)*"|'[^']*'|[\w-]+)/.exec(header)?.[1];
+    const name = server ? `mcp_servers.${server.replace(/^["']|["']$/g, "")}` : header;
+    const last = out.at(-1);
+    if (name !== undefined && name !== last?.name) out.push({ name, text: line });
+    else if (last) last.text += line;
+    else out.push({ name: "", text: line });
+  }
+  return out;
+}

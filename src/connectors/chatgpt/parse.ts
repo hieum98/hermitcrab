@@ -3,7 +3,7 @@
 // one holds its messages as a tree in `mapping` (edits and regenerations
 // make branches). The branch the user last saw ends at `current_node`, so
 // the parser walks from there up to the root (P3).
-import { clip, isObject, readJson, str, toIso, type Json } from "./common.ts";
+import { MAX_MESSAGE_CHARS, clip, isObject, readJson, str, toIso, type Json } from "./common.ts";
 import { ExportError, type Chat, type ChatExport, type ChatMessage, type SavedMemory } from "./types.ts";
 
 // Content types that hold what a person or the model said. Code, tool
@@ -21,7 +21,9 @@ function toMessage(node: Json): ChatMessage | null {
   if (!TEXT_TYPES.has(str(m.content.content_type))) return null;
   const parts = Array.isArray(m.content.parts) ? m.content.parts : [];
   // Image and file parts are objects; only text parts are kept.
-  const text = clip(parts.filter((p): p is string => typeof p === "string").join("\n"));
+  // A spoken message is an object too, with its words in `text`.
+  const words = parts.flatMap((p) => (typeof p === "string" ? [p] : isObject(p) && p.content_type === "audio_transcription" ? [str(p.text)] : []));
+  const text = clip(words.join("\n"));
   if (!text) return null;
   return { id: str(m.id) || str(node.id), role, text, createdAt: toIso(m.create_time) };
 }
@@ -40,7 +42,7 @@ function lastLeaf(mapping: Json): string {
   }
 }
 
-function toConversation(value: unknown): Chat | null {
+function toConversation(value: unknown, shortened: Set<string>): Chat | null {
   if (!isObject(value) || !isObject(value.mapping)) return null;
   const id = str(value.conversation_id) || str(value.id);
   const mapping = value.mapping;
@@ -53,9 +55,15 @@ function toConversation(value: unknown): Chat | null {
   while (cursor && !seen.has(cursor)) {
     seen.add(cursor);
     const node = mapping[cursor];
-    if (!isObject(node)) return null; // a parent that is not in the mapping (P2)
+    if (!isObject(node)) {
+      // A parent that is not in the mapping (P2): keep what can be reached, if there's anything.
+      if (branch.length === 0) return null;
+      shortened.add(`chatgpt:${id}`);
+      break;
+    }
     const message = toMessage(node);
     if (message) branch.push(message);
+    if (message?.text.length === MAX_MESSAGE_CHARS + 1) shortened.add(`chatgpt:${id}`);
     cursor = str(node.parent);
   }
   return {
@@ -108,14 +116,15 @@ export function parseChatGPT(contents: unknown): ChatExport {
   const savedMemories: SavedMemory[] = [];
   const about = new Set<string>();
   const answers = new Set<string>();
+  const shortened = new Set<string>();
   let skipped = 0;
   for (const item of data) {
-    const conversation = toConversation(item);
+    const conversation = toConversation(item, shortened);
     if (conversation && isObject(item)) {
       chats.push(conversation);
       savedMemories.push(...notes(item, conversation.id, about, answers));
     } else skipped++;
   }
   // Custom instructions repeat in every chat, so each distinct text comes back once.
-  return { chats, savedMemories, instructions: { about: [...about], answers: [...answers] }, skipped };
+  return { chats, savedMemories, instructions: { about: [...about], answers: [...answers] }, skipped, shortened: [...shortened] };
 }

@@ -19,6 +19,8 @@ export interface Setup {
   files: Map<string, SetupEntry>;
   keys: KeyRef[];
   leftOut: LeftOut[];
+  /** Paths, or folders ending in "/", that couldn't be read this time. Their absence doesn't mean the user removed them. */
+  unread?: string[];
 }
 
 /** One change to an AI's files. Nothing is written until the user agrees. */

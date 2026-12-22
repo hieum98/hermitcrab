@@ -6,6 +6,14 @@ import type { LeftOut, SetupEntry } from "../core/types.ts";
 
 export const sha256 = (bytes: Uint8Array | string): string => createHash("sha256").update(bytes).digest("hex");
 export const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+/** Text exactly as it's stored, or null when the bytes aren't UTF-8 and would be damaged by writing them back. */
+export function decodeExactly(bytes: Uint8Array): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
 export const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 /** A file's bytes, or null when there's no such file. */

@@ -21,7 +21,9 @@ export function serversForCodex(setup: Setup): { servers: Record<string, Json>; 
 }
 
 function convert(server: Json): { server: Json } | { reason: string } {
-  if (server.type === "sse") return { reason: "It uses SSE, an older kind of connection that Codex doesn't have." };
+  const type = server.type ?? (server.command ? "stdio" : "http");
+  if (type === "sse") return { reason: "It uses SSE, an older kind of connection that Codex doesn't have." };
+  if (!["stdio", "http", "streamable-http"].includes(String(type))) return { reason: `It uses a kind of connection that Codex doesn't have (${String(type)}).` };
   const args = Array.isArray(server.args) ? server.args.map(String) : [];
   if ([server.command, server.url, ...args].some((v) => typeof v === "string" && /\$\{[^}]+\}/.test(v))) {
     return { reason: "Its command or address uses a ${NAME}. Claude Code fills that in, and Codex doesn't." };

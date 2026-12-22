@@ -1,6 +1,9 @@
 import type { LeftOut, Setup, SetupEntry } from "../../core/types.ts";
 import { decode, encode, firstWords, joinFrontmatter, splitFrontmatter } from "../files.ts";
 
+/** Lines Claude Code runs before the model reads the text: !`git status`, or a ```! block. */
+const SHELL = /!`[^`]+`|^\s*```!/m;
+const SHELL_REASON = "Claude Code runs its shell lines by itself. Codex only reads them as text.";
 const ALL_FILES = new Set(["**/*", "**", "*"]);
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value : typeof value === "string" ? value.split(",") : []).map((v) => String(v).trim()).filter(Boolean);
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -33,7 +36,11 @@ export function fitForCodex(setup: Setup): { files: Map<string, SetupEntry>; lef
       lost(`subagent ${name}`, splitFrontmatter(decode(entry.bytes)).data);
       files.set(path, entry);
     } else if (folder === "skills") {
-      if (rest.length === 2 && rest[1] === "SKILL.md") lost(`skill ${rest[0]}`, splitFrontmatter(decode(entry.bytes)).data);
+      if (rest.length === 2 && rest[1] === "SKILL.md") {
+        const { data, body } = splitFrontmatter(decode(entry.bytes));
+        lost(`skill ${rest[0]}`, data);
+        if (SHELL.test(body)) leftOut.push({ item: `skill ${rest[0]}`, reason: SHELL_REASON });
+      }
       files.set(path, entry);
     }
   }
@@ -50,15 +57,19 @@ export function fitForCodex(setup: Setup): { files: Map<string, SetupEntry>; lef
     taken.add(name);
     const { data, body } = splitFrontmatter(decode(entry.bytes));
     lost(`command ${command}`, data);
-    if (/!`[^`]+`/.test(body)) leftOut.push({ item: `command ${command}`, reason: "Claude Code runs its shell lines by itself. Codex only reads them as text." });
-    text(`skills/${name}/SKILL.md`, joinFrontmatter({ name, description: String(data.description || firstWords(body) || command), targets: ["*"] }, inWords(body)));
+    if (SHELL.test(body)) leftOut.push({ item: `command ${command}`, reason: SHELL_REASON });
+    text(`skills/${name}/SKILL.md`, joinFrontmatter({ name, description: String(data.description || firstWords(body) || command), targets: ["*"] }, inWords(body, data)));
   }
   return { files, leftOut };
 }
 
 /** Codex doesn't fill in $ARGUMENTS, so words say what stands there. */
-const inWords = (body: string): string =>
-  body
+const inWords = (body: string, data: Record<string, unknown>): string => {
+  const hint = isObject(data.claudecode) && data.claudecode["argument-hint"] !== undefined;
+  // "$5" is only an argument in a command that takes some. Otherwise it's a price.
+  const numbered = hint || /\$ARGUMENTS\b|\$1(?![\d.,]\d|\d)/.test(body);
+  const words = body
     .replace(/\$ARGUMENTS\[(\d+)\]/g, (_, n: string) => `(part ${Number(n) + 1} of the text the user gave with this request)`)
-    .replace(/\$ARGUMENTS\b/g, "(the text the user gave with this request)")
-    .replace(/\$([1-9])\b/g, (_, n: string) => `(part ${n} of the text the user gave with this request)`);
+    .replace(/\$ARGUMENTS\b/g, "(the text the user gave with this request)");
+  return numbered ? words.replace(/\$([1-9])(?![\d.,]\d|\d)/g, (_, n: string) => `(part ${n} of the text the user gave with this request)`) : words;
+};

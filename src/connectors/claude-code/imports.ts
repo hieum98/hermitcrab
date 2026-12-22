@@ -1,19 +1,20 @@
 import { readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { LeftOut } from "../../core/types.ts";
+import { decodeExactly, splitFrontmatter } from "../files.ts";
 
 const MAX_DEPTH = 4;
-const OWN_LINE = /^\s*@((?:\\ |\S)+)\s*$/;
+const OWN_LINE = /^ {0,3}@((?:\\ |\S)+)\s*$/;
 const IN_SENTENCE = /(?:^|[\s(])@([\w~./-]*[\w-])/g;
 
 /**
  * Codex doesn't know Claude Code's `@path` lines, so each one is replaced by the file's text.
- * A file arrives once, even when several lines or a loop ask for it.
+ * A file arrives once, even when several lines or a loop ask for it: `seen` holds the files that already did.
  */
-export async function inlineImports(file: string, home: string): Promise<{ text: string; leftOut: LeftOut[] }> {
+export async function inlineImports(file: string, home: string, seen = new Set<string>()): Promise<{ text: string; leftOut: LeftOut[] }> {
   const leftOut: LeftOut[] = [];
   const top = await realpath(home);
-  const seen = new Set([await realpath(file)]);
+  seen.add(await realpath(file));
 
   /** The file a path means, or why it can't be used. */
   const find = async (path: string, from: string): Promise<{ real: string } | { reason: string }> => {
@@ -26,7 +27,10 @@ export async function inlineImports(file: string, home: string): Promise<{ text:
   };
 
   const expand = async (path: string, depth: number): Promise<string> => {
-    const lines = (await readFile(path, "utf8")).split("\n");
+    const whole = decodeExactly(await readFile(path));
+    if (whole === null) throw new Error("not text");
+    // A file that's pulled in brings its text, not the settings at its top.
+    const lines = (depth === 0 ? whole : splitFrontmatter(whole).body).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
     const out: string[] = [];
     let fence = "";
     for (const line of lines) {

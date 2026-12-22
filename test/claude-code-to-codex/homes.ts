@@ -9,7 +9,6 @@ import type { Plan, Written } from "../../src/core/types.ts";
 export type Tree = Record<string, string | { link: string } | { run: string }>;
 
 // Every test file gets its own temporary folder, and no test can reach the real home by accident.
-export const REAL_HOME = process.env.HOME ?? "";
 const root = realpathSync(mkdtempSync(join(tmpdir(), "madeup-")));
 process.env.TMPDIR = join(root, "tmp");
 mkdirSync(process.env.TMPDIR);

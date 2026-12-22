@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { cp, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { home, REAL_HOME } from "./homes.ts";
+import { home } from "./homes.ts";
 
 const run = promisify(execFile);
 const root = new URL("../..", import.meta.url).pathname;
@@ -42,10 +42,14 @@ describe("R14: the package", () => {
   });
 
   it("test_r14_runs_from_the_packed_package", async () => {
-    const env = { ...process.env, HOME: REAL_HOME };
+    // Built in a copy, with a made-up home and an npm cache of the project's own.
+    const env = { ...process.env, HOME: await home(), npm_config_cache: join(root, "node_modules/.cache/npm") };
+    const copy = await home();
+    for (const name of ["src", "package.json", "tsconfig.json", "tsdown.config.ts", "NOTICE"]) await cp(join(root, name), join(copy, name), { recursive: true });
+    await symlink(join(root, "node_modules"), join(copy, "node_modules"));
     const dir = await home({ "package.json": '{"name":"try-it","private":true}' });
-    await run("npm", ["run", "build", "--silent"], { cwd: root, env });
-    const { stdout: packed } = await run("npm", ["pack", "--silent", "--pack-destination", dir], { cwd: root, env });
+    await run("npm", ["run", "build", "--silent"], { cwd: copy, env });
+    const { stdout: packed } = await run("npm", ["pack", "--silent", "--pack-destination", dir], { cwd: copy, env });
     await run("npm", ["install", "--silent", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline", join(dir, packed.trim())], { cwd: dir, env });
     const { stdout } = await run(join(dir, "node_modules/.bin/hermitcrab"), ["--version"], { cwd: dir });
     expect(stdout.trim()).toBe("0.0.0");

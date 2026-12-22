@@ -14,3 +14,16 @@
 - M1. Departure from the sketch, allowed by the brief's first fork: MCP servers are written for Codex by hand (`codex/servers.ts`). rulesync wrote key references Codex passes on literally, and SSE servers as if they were ordinary ones. It still converts rules, skills and subagents.
 - M1. Decided: a description nobody wrote becomes the first paragraph of the skill or command, as Claude Code does.
 - M1. Decided: `$1` in a command is put into words like `$ARGUMENTS`.
+
+## Fresh review of milestone 1: 15 flags
+F1 key shapes missed in server settings. F2 a read failure planned as a removal. F3 `codex mcp add` lands inside our part. F4 text that isn't UTF-8 altered. F5 linked files not noticed. F6 losses in the second conversion silent. F7 `paths` as plain text loses the rule. F8 skills in `~/.codex/skills` missed. F9 CRLF files get a second part. F10 package test uses the real npm folder. F11 a rule can arrive twice. F12 voice chats and broken chats dropped. F13 some user words changed. F14 small unreported losses. F15 narrow property tests, packages missing from the plan, stale-folder clean-up too broad.
+Verdict on each: fixed as task T7, tests first, except the last part of F15: the clean-up only touches folders in the system's temporary folder that this user owns, start with `hermitcrab-` and are a day old. Kept, and listed for the packet.
+- M1. T7 done: 42 tests added for the flags. Locked-test change: `package.test.ts` used the real home folder for npm, which the spec's constraint forbids ("every test sets its own home folder"). It now builds in a copy with a made-up home. The helper `REAL_HOME` went with it.
+- M1. Decided: `unread` is optional in `Setup`, so the locked test for an empty home still holds.
+- M1. Not checked: that Codex loads a subagent file. Its debugging command doesn't show subagents.
+
+## Milestone 2
+- Decided: both halves of the local store use snapshots, not only the personal one, because R20 asks that two saves from the same version both survive.
+- Decided: facts are compared by their tidied text itself. No fingerprint is stored, since the text is in the record anyway.
+- Decided: when two latest snapshots changed the same file differently, the newer stands and both come back as a clash for the user to settle. Reading can't ask.
+- Decided: a lock from another computer (a shared home folder) is never taken over, because its process can't be checked from here.

@@ -1,5 +1,5 @@
 import type { KeyRef, LeftOut } from "../../core/types.ts";
-import { holdsKey } from "../../guard/keys.ts";
+import { commandHoldsKey } from "../../guard/keys.ts";
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -36,8 +36,7 @@ export function nameKeys(raw: unknown): { servers: Record<string, Json>; keys: K
       continue;
     }
     const args = Array.isArray(server.args) ? server.args.map(String) : [];
-    const line = [server.command ?? "", ...args].join(" ");
-    if (holdsKey(line, true) || holdsKey(String(server.url ?? ""), true)) {
+    if (commandHoldsKey([String(server.command ?? ""), ...args]) || commandHoldsKey([String(server.url ?? "")])) {
       leftOut.push({ item, reason: "Its command or address looks like it holds a key. Move the key to an environment variable, then run this again." });
       continue;
     }

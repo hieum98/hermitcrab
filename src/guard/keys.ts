@@ -26,7 +26,7 @@ function looksRandom(text: string): boolean {
 }
 const kind = (c: string) => (/[0-9]/.test(c) ? 0 : /[a-z]/.test(c) ? 1 : 2);
 
-/** `strict` also takes a named value made of plain letters, for places that hold settings and not prose. */
+/** `strict` also takes a named value made of plain letters, for settings rather than prose. */
 export function holdsKey(text: string, strict = false): boolean {
   if (PREFIXES.some((p) => p.test(text))) return true;
   const login = LOGIN_IN_URL.exec(text)?.[1];
@@ -35,4 +35,30 @@ export function holdsKey(text: string, strict = false): boolean {
     if (!isReference(value) && (strict || (/[0-9]/.test(value) && /[A-Za-z]/.test(value)))) return true;
   }
   return (text.match(LONG) ?? []).some(looksRandom);
+}
+
+const SECRET_NAME = /(?:^|[^a-z])(?:[a-z0-9]*(?:token|secret|passw(?:or)?d|passphrase|apikey|accesskey|credentials?)|key|pass|pwd|pat|pin|sig|signature|code|auth|authorization|cookie|session|bearer)$/i;
+const splitCamel = (name: string) => name.replace(/([a-z0-9])([A-Z])/g, "$1-$2");
+const isSecretName = (name: string) => SECRET_NAME.test(name) || SECRET_NAME.test(splitCamel(name));
+/** A piece of 20 or more letters and digits, or a long number in hex, says nothing to a person, so it's taken for a key. */
+const isOpaque = (piece: string) =>
+  /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(piece) || /^[0-9a-f]{20,}$/i.test(piece) || (piece.length >= 20 && /^[A-Za-z0-9+=]+$/.test(piece) && /[0-9]/.test(piece) && /[A-Za-z]/.test(piece));
+
+/**
+ * Whether a server's command line or address may hold a key. Stricter than for prose:
+ * a server left out can be added by hand, and a key in a repo can't be taken back.
+ */
+export function commandHoldsKey(words: string[]): boolean {
+  return words.some((word, i) => {
+    if (holdsKey(word, true)) return true;
+    const flag = /^--?([A-Za-z][\w-]*)$/.exec(words[i - 1] ?? "")?.[1];
+    if (flag && !word.startsWith("-") && !isReference(word)) {
+      if (isSecretName(flag)) return true;
+      if (/^(?:header|H)$/.test(flag) && /^[\w-]+:\s*\S/.test(word) && !isReference(word.replace(/^[\w-]+:\s*/, ""))) return true;
+    }
+    if (/^--?header[= ][\w-]+:\s*\S/i.test(word) && !/\$\{\w+\}\s*$/.test(word)) return true;
+    // name=value anywhere: a flag, a shell line or an address.
+    for (const [, name = "", value = ""] of word.matchAll(/([A-Za-z][\w-]*)=([^\s&"']+)/g)) if (isSecretName(name) && !isReference(value)) return true;
+    return word.split(/[\s/?&=#:@"']+/).some(isOpaque);
+  });
 }

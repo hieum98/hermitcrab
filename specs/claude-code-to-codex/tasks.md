@@ -6,5 +6,13 @@
 - [x] T2. Temporary home, worker, bridge, collecting a home. (R1, R2, R3) c1f5c31f7c0606d80b9a490b4d2b926ab624785d
 - [x] T3. Key names and `@path` files. (R4, R5) c1f5c31f7c0606d80b9a490b4d2b926ab624785d
 - [x] T4. Plan for Codex: marked sections, clashes, servers, commands, losses. (R6 to R12, R15) e3ad13436f8437d349dbb62693e61f2946262e67
-- [ ] T5. ChatGPT export, copied from foxpack with its notice. (R13)
-- [ ] T6. Command line, packed package, CI file. (R14)
+- [x] T5. ChatGPT export, copied from foxpack with its notice. (R13) ff1aa1ef22c6d32e5e54d30a9431c431e271644e
+- [x] T6. Command line, packed package, CI file. (R14) ff1aa1ef22c6d32e5e54d30a9431c431e271644e
+- [x] T7. Fix the reviewer's flags F1 to F15, tests first. @@
+
+## Milestone 2
+- [ ] T8. Tests for R16 to R22; see them fail; lock.
+- [ ] T9. Machine folder: paths, JSON files, lock. (R16, R17)
+- [ ] T10. Tidying, matching facts, merging setups. (R18, R19)
+- [ ] T11. Local store. (R20)
+- [ ] T12. Apply, undo, putting back a cut-off run. (R21, R22)

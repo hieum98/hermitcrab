@@ -1,131 +1,174 @@
-import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withTempHome } from "../../bridge/temp-home.ts";
 import { runRulesync } from "../../bridge/rulesync.ts";
-import type { KeyRef, LeftOut, Setup, SetupEntry } from "../../core/types.ts";
-import { decode, encode, firstWords, joinFrontmatter, readOrNull, readTree, splitFrontmatter, writeTree } from "../files.ts";
+import type { Setup, SetupEntry } from "../../core/types.ts";
+import { decode, decodeExactly, encode, firstWords, joinFrontmatter, readOrNull, readTree, splitFrontmatter, writeTree } from "../files.ts";
 import { inlineImports } from "./imports.ts";
 import { nameKeys } from "./mcp-keys.ts";
 
+const NOT_TEXT = "It couldn't be read as text, so nothing about it was changed.";
+
 /** Reads a Claude Code setup into one tree, in rulesync's layout. Changes nothing. */
 export async function collectClaudeCode(realHome: string): Promise<Setup> {
-  const leftOut: LeftOut[] = [];
-  const staged = new Map<string, SetupEntry>();
   const claude = join(realHome, ".claude");
-  const add = (path: string, text: string) => staged.set(path, { bytes: encode(text), executable: false });
-
+  const setup: Setup = { files: new Map(), keys: [], leftOut: [] };
+  const { files, leftOut } = setup;
+  const unread: string[] = [];
+  const staged = new Map<string, SetupEntry>();
   // Where each staged file should turn up afterwards, so that nothing the converter drops goes unnoticed.
   const expected = new Map<string, string>();
-  const put = (item: string, from: string, to: string, data: Record<string, unknown>, body: string) => {
-    add(`.claude/${from}`, joinFrontmatter(data, body));
+  const stage = (item: string, from: string, to: string, text: string) => {
+    staged.set(from, { bytes: encode(text), executable: false });
     expected.set(to, item);
   };
+  const missed = (item: string, path: string, reason: string) => {
+    leftOut.push({ item, reason });
+    unread.push(path);
+  };
+  const list = (folder: string) => markdown(claude, folder, (path, reason) => missed(`~/.claude/${path}`, path.replace(/^agents/, "subagents"), reason));
+  const readText = async (path: string) => decodeExactly((await readOrNull(path)) ?? new Uint8Array())?.replace(/^\uFEFF/, "") ?? null;
 
-  // Instructions, with the files they pull in.
-  const main = (await markdown(claude, "", leftOut)).filter((path) => path === "CLAUDE.md");
-  for (const path of [...main, ...(await markdown(claude, "rules", leftOut))]) {
-    const got = await inlineImports(join(claude, path), realHome);
+  // Instructions, with the files they pull in. A rule that CLAUDE.md pulls in already arrived.
+  const arrived = new Set<string>();
+  const rules = await list("rules");
+  for (const path of [...((await readOrNull(join(claude, "CLAUDE.md"))) ? ["CLAUDE.md"] : []), ...rules]) {
+    const full = join(claude, path);
+    if (arrived.has(await realpath(full))) continue;
+    const item = path === "CLAUDE.md" ? path : `rule ${path.slice(6, -3)}`;
+    // rulesync calls the main file rules/CLAUDE.md, so a rule of that name needs another one.
+    const to = path === "CLAUDE.md" ? "rules/CLAUDE.md" : path === "rules/CLAUDE.md" ? "rules/CLAUDE-rule.md" : path;
+    const got = await inlineImports(full, realHome, arrived).catch(() => null);
+    if (!got) {
+      missed(item, to, NOT_TEXT);
+      continue;
+    }
     leftOut.push(...got.leftOut);
     if (path === "CLAUDE.md") {
-      add(".claude/CLAUDE.md", got.text);
-      expected.set("rules/CLAUDE.md", "CLAUDE.md");
+      stage(item, ".claude/CLAUDE.md", to, got.text);
       continue;
     }
-    // rulesync calls the main file rules/CLAUDE.md, so a rule of that name needs another one.
-    const to = path === "rules/CLAUDE.md" ? "rules/CLAUDE-rule.md" : path;
     const { data, body } = splitFrontmatter(got.text);
-    put(`rule ${path.slice(6, -3)}`, to, to, data, body);
+    if (typeof data.paths === "string") data.paths = splitGlobs(data.paths);
+    stage(item, `.claude/${to}`, to, joinFrontmatter(data, body));
   }
 
-  for (const path of await markdown(claude, "commands", leftOut)) {
-    const { data, body } = splitFrontmatter(await read(join(claude, path)));
-    put(`command ${path.slice(9, -3)}`, path, path, data, body);
-  }
-
-  for (const path of await markdown(claude, "agents", leftOut)) {
-    const { data, body } = splitFrontmatter(await read(join(claude, path)));
-    const item = `subagent ${path.slice(7, -3)}`;
-    if (data.name && data.description) put(item, path, path.replace(/^agents/, "subagents"), { ...data, name: String(data.name), description: String(data.description) }, body);
-    else leftOut.push({ item, reason: "It has no name or no description, so Claude Code doesn't use it either." });
-  }
-
-  for (const name of await folders(join(claude, "skills"))) {
-    const files = await readTree(join(claude, "skills", name), `skill ${name}`, leftOut);
-    const entry = files.get("SKILL.md");
-    if (!entry) {
-      leftOut.push({ item: `skill ${name}`, reason: "It has no SKILL.md, so Claude Code doesn't use it either." });
+  for (const path of [...(await list("commands")), ...(await list("agents"))]) {
+    const isAgent = path.startsWith("agents/");
+    const item = isAgent ? `subagent ${path.slice(7, -3)}` : `command ${path.slice(9, -3)}`;
+    // Folders of subagents only sort them. The converter and Codex have none.
+    const to = isAgent ? `subagents/${path.slice(7).replaceAll("/", "-")}` : path;
+    if (expected.has(to)) {
+      missed(item, to, "Another subagent has the same name once folders are left out.");
       continue;
     }
-    for (const [path, file] of files) staged.set(`.claude/skills/${name}/${path}`, file);
-    // Claude Code fills these two in when they're missing. rulesync skips the skill instead.
-    const { data, body } = splitFrontmatter(decode(entry.bytes));
-    put(`skill ${name}`, `skills/${name}/SKILL.md`, `skills/${name}/SKILL.md`, { ...data, name: String(data.name || name), description: String(data.description || firstWords(body) || name) }, body);
+    const text = await readText(join(claude, path));
+    const { data, body } = splitFrontmatter(text ?? "");
+    if (text === null) missed(item, to, NOT_TEXT);
+    else if (!isAgent) stage(item, `.claude/${path}`, to, joinFrontmatter(data, body));
+    else if (data.name && data.description) stage(item, `.claude/agents/${to.slice(10)}`, to, joinFrontmatter({ ...data, name: String(data.name), description: String(data.description) }, body));
+    else missed(item, to, "It has no name or no description, so Claude Code doesn't use it either.");
   }
 
-  const keys = await stageServers(realHome, add, leftOut);
-  await listSettings(claude, leftOut);
-  if (staged.size === 0) return { files: new Map(), keys, leftOut };
+  const skills = await folders(join(claude, "skills"));
+  if (!skills) missed("skills", "skills/", "The skills folder couldn't be read.");
+  for (const name of skills ?? []) {
+    const item = `skill ${name}`;
+    const found = await readTree(join(claude, "skills", name), item, leftOut);
+    const main = found.get("SKILL.md");
+    const text = main && decodeExactly(main.bytes)?.replace(/^\uFEFF/, "");
+    if (typeof text !== "string") {
+      missed(item, `skills/${name}/`, main ? NOT_TEXT : "It has no SKILL.md, so Claude Code doesn't use it either.");
+      continue;
+    }
+    // Claude Code fills these two in when they're missing. rulesync skips the skill instead.
+    const { data, body } = splitFrontmatter(text);
+    stage(item, `.claude/skills/${name}/SKILL.md`, `skills/${name}/SKILL.md`, joinFrontmatter({ ...data, name: String(data.name || name), description: String(data.description || firstWords(body) || name) }, body));
+    // The other files need no converting, so they don't pass through it.
+    for (const [path, file] of found) if (path !== "SKILL.md") files.set(`skills/${name}/${path}`, file);
+  }
 
-  return withTempHome(async (temp) => {
-    await writeTree(temp, staged);
-    await mkdir(join(temp, ".rulesync"), { recursive: true });
-    await writeFile(join(temp, "rulesync.jsonc"), "{}");
-    await runRulesync(temp, "collect");
-    const files = await readTree(join(temp, ".rulesync"), "setup", leftOut);
-    if (!staged.has(".claude.json")) files.delete("mcp.jsonc"); // rulesync writes an empty one
-    for (const [path, item] of expected) if (!files.has(path)) leftOut.push({ item, reason: "The converter (rulesync) couldn't read it." });
-    return { files, keys, leftOut };
-  });
-}
-
-const read = async (path: string) => decode((await readOrNull(path)) ?? new Uint8Array());
-
-/** Only `mcpServers` is taken from ~/.claude.json: that file also holds account details and history. */
-async function stageServers(realHome: string, add: (path: string, text: string) => void, leftOut: LeftOut[]): Promise<KeyRef[]> {
-  const account = await json(join(realHome, ".claude.json"), "~/.claude.json", leftOut);
+  // Only the servers are taken from ~/.claude.json: that file also holds account details and history.
+  const account = await json(join(realHome, ".claude.json"), "~/.claude.json", (item, reason) => missed(item, "mcp.jsonc", reason));
   const named = nameKeys(account?.mcpServers);
   leftOut.push(...named.leftOut);
-  if (Object.keys(named.servers).length > 0) add(".claude.json", JSON.stringify({ mcpServers: named.servers }));
-  return named.keys;
+  setup.keys = named.keys;
+  if (Object.keys(named.servers).length > 0) stage("servers", ".claude.json", "mcp.jsonc", JSON.stringify({ mcpServers: named.servers }));
+  if (Object.values(record(account?.projects)).some((project) => size(record(project).mcpServers) > 0)) {
+    leftOut.push({ item: "servers set up for one project", reason: "Only servers that work in every project are moved." });
+  }
+
+  const settings = await json(join(claude, "settings.json"), "~/.claude/settings.json", (item, reason) => leftOut.push({ item, reason }));
+  if (size(settings?.hooks) > 0) leftOut.push({ item: "hooks", reason: "Hooks run commands by themselves, so they aren't moved." });
+  if (size(settings?.permissions) > 0) leftOut.push({ item: "permissions", reason: "What an AI may do is for you to set in Codex, so permissions aren't moved." });
+  const others = Object.keys(settings ?? {}).filter((name) => !["hooks", "permissions", "$schema"].includes(name)).sort();
+  if (others.length > 0) leftOut.push({ item: "settings.json", reason: `These settings are for Claude Code only: ${others.join(", ")}.` });
+
+  if (staged.size > 0) {
+    const converted = await withTempHome(async (temp) => {
+      await writeTree(temp, staged);
+      await mkdir(join(temp, ".rulesync"), { recursive: true });
+      await writeFile(join(temp, "rulesync.jsonc"), "{}");
+      await runRulesync(temp, "collect");
+      return readTree(join(temp, ".rulesync"), "setup", leftOut);
+    });
+    for (const [path, item] of expected) {
+      const entry = converted.get(path);
+      if (entry) files.set(path, entry);
+      else missed(item, path, "The converter (rulesync) couldn't read it.");
+    }
+  }
+  if (unread.length > 0) setup.unread = unread;
+  setup.files = new Map([...files].sort(([a], [b]) => (a < b ? -1 : 1)));
+  return setup;
 }
 
-async function listSettings(claude: string, leftOut: LeftOut[]): Promise<void> {
-  const settings = await json(join(claude, "settings.json"), "~/.claude/settings.json", leftOut);
-  const count = (value: unknown) => (typeof value === "object" && value !== null ? Object.keys(value).length : 0);
-  if (count(settings?.hooks) > 0) leftOut.push({ item: "hooks", reason: "Hooks run commands by themselves, so they aren't moved." });
-  if (count(settings?.permissions) > 0) leftOut.push({ item: "permissions", reason: "What an AI may do is for you to set in Codex, so permissions aren't moved." });
-}
+const record = (value: unknown): Record<string, unknown> => (typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {});
+const size = (value: unknown): number => Object.keys(record(value)).length;
 
-async function json(path: string, item: string, leftOut: LeftOut[]): Promise<Record<string, unknown> | null> {
+/** Splits "a, b" but not the comma in "*.{ts,tsx}". */
+const splitGlobs = (text: string): string[] => (text.match(/(?:\{[^}]*\}|[^,{])+/g) ?? []).map((glob) => glob.trim()).filter(Boolean);
+
+async function json(path: string, item: string, missed: (item: string, reason: string) => void): Promise<Record<string, unknown> | null> {
   const bytes = await readOrNull(path);
   if (!bytes) return null;
   try {
-    const data: unknown = JSON.parse(decode(bytes).replace(/^\uFEFF/, ""));
-    if (typeof data === "object" && data !== null) return data as Record<string, unknown>;
+    return record(JSON.parse(decode(bytes)));
   } catch {
-    // Reported below, without quoting the file.
+    missed(item, "The file isn't valid JSON, so nothing was read from it."); // without quoting the file
+    return null;
   }
-  leftOut.push({ item, reason: "The file isn't valid JSON, so nothing was read from it." });
-  return null;
 }
 
-/** Folders directly inside a folder, links to folders included. */
-async function folders(path: string): Promise<string[]> {
-  const names = (await readdir(path).catch(() => [])).sort();
+/** Folders directly inside a folder, links to folders included. Null when the folder itself can't be read. */
+async function folders(path: string): Promise<string[] | null> {
+  const names = await namesIn(path);
+  if (!names) return null;
   const kinds = await Promise.all(names.map((name) => stat(join(path, name)).then((s) => s.isDirectory(), () => false)));
   return names.filter((_, i) => kinds[i]);
 }
 
-/** Markdown files in a folder and below it. An empty `folder` means only the files directly in `root`. */
-async function markdown(root: string, folder: string, leftOut: LeftOut[], depth = 0): Promise<string[]> {
+async function namesIn(path: string): Promise<string[] | null> {
+  try {
+    return (await readdir(path)).sort();
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
+  }
+}
+
+/** Markdown files in a folder and below it. A link back to a folder above is skipped. */
+async function markdown(root: string, folder: string, missed: (path: string, reason: string) => void, parents: string[] = []): Promise<string[]> {
   const found: string[] = [];
-  for (const name of (await readdir(join(root, folder)).catch(() => [])).sort()) {
-    const path = folder ? `${folder}/${name}` : name;
+  const real = await realpath(join(root, folder)).catch(() => "");
+  if (parents.includes(real)) return found;
+  const names = await namesIn(join(root, folder));
+  if (!names) missed(`${folder}/`, "This folder couldn't be read.");
+  for (const name of names ?? []) {
+    const path = `${folder}/${name}`;
     const info = await stat(join(root, path)).catch(() => null);
-    if (info?.isDirectory() && folder && depth < 8) found.push(...(await markdown(root, path, leftOut, depth + 1)));
-    else if (!name.endsWith(".md")) continue;
-    else if (info?.isFile()) found.push(path);
-    else if (!info) leftOut.push({ item: `~/.claude/${path}`, reason: "This link points to nothing." });
+    if (info?.isDirectory()) found.push(...(await markdown(root, path, missed, [...parents, real])));
+    else if (name.endsWith(".md") && info?.isFile()) found.push(path);
+    else if (name.endsWith(".md")) missed(path, "This link points to nothing.");
   }
   return found;
 }
