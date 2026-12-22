@@ -54,11 +54,15 @@ export function commandHoldsKey(words: string[]): boolean {
     const flag = /^--?([A-Za-z][\w-]*)$/.exec(words[i - 1] ?? "")?.[1];
     if (flag && !word.startsWith("-") && !isReference(word)) {
       if (isSecretName(flag)) return true;
+      if (/^(?:u|user|userpwd)$/.test(flag) && /^[^:\s]+:./.test(word)) return true;
       if (/^(?:header|H)$/.test(flag) && /^[\w-]+:\s*\S/.test(word) && !isReference(word.replace(/^[\w-]+:\s*/, ""))) return true;
     }
+    // A lone name before the @ of an address is often a key.
+    const login = /^[a-z][a-z0-9+.-]*:\/\/([^\s/@]+)@/i.exec(word)?.[1];
+    if (login && !isReference(login) && login !== "git") return true;
     if (/^--?header[= ][\w-]+:\s*\S/i.test(word) && !/\$\{\w+\}\s*$/.test(word)) return true;
     // name=value anywhere: a flag, a shell line or an address.
-    for (const [, name = "", value = ""] of word.matchAll(/([A-Za-z][\w-]*)=([^\s&"']+)/g)) if (isSecretName(name) && !isReference(value)) return true;
+    for (const [, name = "", value = ""] of word.matchAll(/([A-Za-z][\w-]*)(?:=|:(?!\/))([^\s&;,"']+)/g)) if (isSecretName(name) && !isReference(value)) return true;
     return word.split(/[\s/?&=#:@"']+/).some(isOpaque);
   });
 }

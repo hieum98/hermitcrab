@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmod, link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 import { z } from "zod";
@@ -17,15 +17,15 @@ const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "E
 
 /** Reads one of Hermitcrab's own files. Null when it isn't there. A damaged file stops the run and stays as it is. */
 export async function readJson<T>(path: string, schema: z.ZodType<T>): Promise<T | null> {
-  let text: string;
+  let bytes: Uint8Array;
   try {
-    text = await readFile(path, "utf8");
+    bytes = await readFile(path);
   } catch (error) {
     if (missing(error)) return null;
     throw error;
   }
   try {
-    return schema.parse(JSON.parse(text));
+    return schema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
   } catch {
     throw new UserError("damaged", `${path} is damaged, so Hermitcrab stopped. Nothing was changed. Put back a good copy of that file, or move it away to start fresh.`);
   }
@@ -57,7 +57,7 @@ export async function withLock<T>(folder: string, fn: () => Promise<T>): Promise
   await writeFile(mine, JSON.stringify({ pid: process.pid, host: hostname(), since: new Date().toISOString() }), { mode: 0o600 });
   try {
     // A link either appears whole or fails because the name is taken, so two runs can't both get it.
-    while (!(await link(mine, path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === "EEXIST") return false; throw error; }))) await clearDead(path, mine);
+    while (!(await link(mine, path).then(() => true, (error: NodeJS.ErrnoException) => { if (error.code === "EEXIST") return false; throw error; }))) await clearDead(path);
   } finally {
     await rm(mine, { force: true });
   }
@@ -68,24 +68,36 @@ export async function withLock<T>(folder: string, fn: () => Promise<T>): Promise
   }
 }
 
+const readText = (path: string) => readFile(path, "utf8").catch((error) => { if (missing(error)) return null; throw error; });
+
 /** Removes the lock of a run that's gone, or throws because a run is still going. */
-async function clearDead(path: string, mine: string): Promise<void> {
-  const text = await readFile(path, "utf8").catch((error) => { if (missing(error)) return null; throw error; });
-  if (text === null) return;
+async function clearDead(path: string): Promise<void> {
+  const text = await readText(path);
+  if (text === null || !checkDead(path, text)) return;
+  // Several runs can see the same dead lock. Only the one that makes this folder may remove it, after
+  // looking again, so nobody removes a lock that a live run just took.
+  const guard = `${path}.clearing`;
+  if (!(await mkdir(guard).then(() => true, () => false))) {
+    const age = Date.now() - ((await stat(guard).catch(() => null))?.mtimeMs ?? Date.now());
+    if (age > 10_000) throw new UserError("busy", `A run stopped while clearing an old lock. Nothing was changed. If nothing is running, delete ${path} and ${guard}.`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return;
+  }
+  try {
+    if ((await readText(path)) === text) await rm(path, { force: true });
+  } finally {
+    await rmdir(guard);
+  }
+}
+
+/** True when the run that took this lock is gone. */
+function checkDead(path: string, text: string): boolean {
   const parsed = Lock.safeParse(tryJson(text));
-  if (!parsed.success) throw new UserError("busy", `Another run may be going: ${path} can't be read. If nothing is running, delete that file.`);
+  if (!parsed.success) throw new UserError("busy", `Another run may be going: ${path} can't be read. Nothing was changed. If nothing is running, delete that file.`);
   const { pid, host, since } = parsed.data;
   if (host !== hostname()) throw new UserError("busy", `Hermitcrab is running on ${host} since ${since}. Nothing was changed. If that run is gone, delete ${path}.`);
-  if (isAlive(pid)) throw new UserError("busy", `Hermitcrab is already running (process ${pid}). Nothing was changed. Try again when it's done.`);
-  // Move it aside first: of several runs that see the dead lock, only one can move this exact file.
-  const aside = `${mine}.dead`;
-  await rename(path, aside).catch((error) => { if (!missing(error)) throw error; });
-  const moved = await readFile(aside, "utf8").catch(() => null);
-  if (moved !== null && moved !== text) {
-    // Someone else took over in between and this is their lock: put it back.
-    await link(aside, path).catch(() => {});
-  }
-  await rm(aside, { force: true });
+  if (isAlive(pid)) throw new UserError("busy", `Hermitcrab is already running (process ${pid}). Nothing was changed. Try again when it's done. If that process is something else, delete ${path}.`);
+  return true;
 }
 
 const tryJson = (text: string): unknown => {

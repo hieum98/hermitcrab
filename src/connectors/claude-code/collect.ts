@@ -1,4 +1,4 @@
-import { mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { withTempHome } from "../../bridge/temp-home.ts";
 import { runRulesync } from "../../bridge/rulesync.ts";
@@ -32,9 +32,14 @@ export async function collectClaudeCode(realHome: string): Promise<Setup> {
   // Instructions, with the files they pull in. A rule that CLAUDE.md pulls in already arrived.
   const arrived = new Set<string>();
   const rules = await list("rules");
-  for (const path of [...((await readOrNull(join(claude, "CLAUDE.md"))) ? ["CLAUDE.md"] : []), ...rules]) {
+  for (const path of ["CLAUDE.md", ...rules]) {
     const full = join(claude, path);
-    if (arrived.has(await realpath(full))) continue;
+    const real = await realpath(full).catch(() => null);
+    if (!real) {
+      if (await isLink(full)) missed(`~/.claude/${path}`, `rules/${path}`, "This link points to nothing.");
+      continue;
+    }
+    if (arrived.has(real)) continue;
     const item = path === "CLAUDE.md" ? path : `rule ${path.slice(6, -3)}`;
     // rulesync calls the main file rules/CLAUDE.md, so a rule of that name needs another one.
     const to = path === "CLAUDE.md" ? "rules/CLAUDE.md" : path === "rules/CLAUDE.md" ? "rules/CLAUDE-rule.md" : path;
@@ -44,6 +49,7 @@ export async function collectClaudeCode(realHome: string): Promise<Setup> {
       continue;
     }
     leftOut.push(...got.leftOut);
+    if (got.unread) unread.push(to);
     if (path === "CLAUDE.md") {
       stage(item, ".claude/CLAUDE.md", to, got.text);
       continue;
@@ -70,11 +76,11 @@ export async function collectClaudeCode(realHome: string): Promise<Setup> {
     else missed(item, to, "It has no name or no description, so Claude Code doesn't use it either.");
   }
 
-  const skills = await folders(join(claude, "skills"));
+  const skills = await folders(join(claude, "skills"), (name) => missed(`skill ${name}`, `skills/${name}/`, "This link points to nothing."));
   if (!skills) missed("skills", "skills/", "The skills folder couldn't be read.");
   for (const name of skills ?? []) {
     const item = `skill ${name}`;
-    const found = await readTree(join(claude, "skills", name), item, leftOut);
+    const found = await readTree(join(claude, "skills", name), item, leftOut, () => unread.push(`skills/${name}/`));
     const main = found.get("SKILL.md");
     const text = main && decodeExactly(main.bytes)?.replace(/^\uFEFF/, "");
     if (typeof text !== "string") {
@@ -141,12 +147,19 @@ async function json(path: string, item: string, missed: (item: string, reason: s
 }
 
 /** Folders directly inside a folder, links to folders included. Null when the folder itself can't be read. */
-async function folders(path: string): Promise<string[] | null> {
+async function folders(path: string, broken: (name: string) => void): Promise<string[] | null> {
   const names = await namesIn(path);
   if (!names) return null;
-  const kinds = await Promise.all(names.map((name) => stat(join(path, name)).then((s) => s.isDirectory(), () => false)));
-  return names.filter((_, i) => kinds[i]);
+  const found: string[] = [];
+  for (const name of names) {
+    const info = await stat(join(path, name)).catch(() => null);
+    if (info?.isDirectory()) found.push(name);
+    else if (!info) broken(name);
+  }
+  return found;
 }
+
+const isLink = (path: string) => lstat(path).then((info) => info.isSymbolicLink(), () => false);
 
 async function namesIn(path: string): Promise<string[] | null> {
   try {

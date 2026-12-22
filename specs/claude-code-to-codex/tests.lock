@@ -20,5 +20,7 @@ e8bbef74bae0d78646c13164ee8a19486b3b6c6fbb37100186e835f68665411a  test/claude-co
 b3d9a802c9d06315e02b3b5c2e4d5a24f5f06e99b9c4318f2d41df79b4bb2646  test/claude-code-to-codex/real-codex.ts
 288e125d4ab1addc5a900180ff21bac974441bdd1ffbe7a99ce8323a4108da02  test/claude-code-to-codex/repeat.test.ts
 b0b7a97d07608006fd2e16237af4f7dda5ae936376203d1c8fd850e60e54038d  test/claude-code-to-codex/review-1.test.ts
+b1e81d062d5466a333e2ec9516996ed8d6354587eebec56ab289e758d7c55ccf  test/claude-code-to-codex/review-2.test.ts
 7b3b8f6c67ccb8015bfa775c45a5079c41d63067d9ecab9defe57208def50fd5  test/claude-code-to-codex/servers.test.ts
 687f585ff991442f6d378c1b261b7115aa4dc52412890a859c3c30d3b816cb07  test/claude-code-to-codex/store.test.ts
+633bb6a754ed11118ba272eb621cab674b1e33797dc7cd76ae35f65466d73af5  test/claude-code-to-codex/take-lock.ts

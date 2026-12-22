@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmod, mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { Fact, KeyRef, UserError, type SetupEntry } from "../core/types.ts";
@@ -13,8 +13,13 @@ const Snapshot = z.object({
   files: z.record(z.string(), z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/), executable: z.boolean() })),
   keys: z.array(KeyRef),
   facts: z.array(Fact),
+  /** A hash of everything above, so that even one changed letter shows. */
+  sum: z.string(),
 });
 type Snapshot = z.infer<typeof Snapshot>;
+
+const sumOf = ({ format, parents, time, files, keys, facts }: Omit<Snapshot, "sum">) => hash(new TextEncoder().encode(JSON.stringify([format, parents, time, files, keys, facts])));
+const damaged = (path: string) => new UserError("damaged", `${path} is damaged or missing, so Hermitcrab stopped. Nothing was changed. Put back a good copy of the store's folder.`);
 
 /** What one half of a store holds. */
 export interface Half {
@@ -51,7 +56,10 @@ export class SnapshotFolder {
 
   async #load(id: string): Promise<Snapshot | null> {
     if (!ID.test(id)) return null;
-    return readJson(join(this.#folder, "snapshots", `${id}.json`), Snapshot);
+    const path = join(this.#folder, "snapshots", `${id}.json`);
+    const snapshot = await readJson(path, Snapshot);
+    if (snapshot && sumOf(snapshot) !== snapshot.sum) throw damaged(path);
+    return snapshot;
   }
 
   /** The snapshots that no other one was made from. More than one: two computers saved at the same time. */
@@ -61,20 +69,16 @@ export class SnapshotFolder {
     return ids.filter((id) => !parents.has(id));
   }
 
-  /** The newest snapshot that two others were both made from. */
-  async commonParent(a: string, b: string): Promise<string | null> {
-    const above = async (id: string): Promise<Set<string>> => {
-      const all = new Set<string>();
-      for (const queue = [id]; queue.length > 0;) {
-        const at = queue.pop() ?? "";
-        if (all.has(at)) continue;
-        all.add(at);
-        queue.push(...((await this.#load(at))?.parents ?? []));
-      }
-      return all;
-    };
-    const [one, two] = await Promise.all([above(a), above(b)]);
-    return [...one].filter((id) => two.has(id)).sort().at(-1) ?? null;
+  /** A snapshot and every one it was made from. */
+  async history(id: string): Promise<Set<string>> {
+    const all = new Set<string>();
+    for (const queue = [id]; queue.length > 0;) {
+      const at = queue.pop() ?? "";
+      if (all.has(at)) continue;
+      all.add(at);
+      queue.push(...((await this.#load(at))?.parents ?? []));
+    }
+    return all;
   }
 
   async read(id: string): Promise<Half | null> {
@@ -86,7 +90,7 @@ export class SnapshotFolder {
       const file = join(this.#folder, "files", entry.hash);
       const bytes = await readFile(file).catch(() => null);
       if (!bytes || hash(bytes) !== entry.hash) {
-        throw new UserError("damaged", `${file} is damaged or missing, so Hermitcrab stopped. Nothing was changed. Put back a good copy of the store's folder.`);
+        throw damaged(file);
       }
       files.set(path, { bytes: new Uint8Array(bytes), executable: entry.executable });
     }
@@ -111,8 +115,8 @@ export class SnapshotFolder {
     // Contents first: a run cut off here leaves spare files, never a snapshot that points to nothing.
     for (const entry of half.files.values()) {
       const file = join(this.#folder, "files", hash(entry.bytes));
-      const there = await stat(file).catch(() => null);
-      if (there?.size !== entry.bytes.length) await writeSafely(file, entry.bytes);
+      const there = await readFile(file).catch(() => null);
+      if (!there || hash(there) !== hash(entry.bytes)) await writeSafely(file, entry.bytes);
     }
     const now = new Date().toISOString();
     const last = (await this.#ids()).at(-1)?.split("-")[0] ?? "";
@@ -120,7 +124,8 @@ export class SnapshotFolder {
     let stamp = now.replace(/[-:.]/g, "");
     if (stamp <= last) stamp = `${last}0`;
     const id = `${stamp}-${randomUUID().slice(0, 8)}`;
-    await writeSafely(join(this.#folder, "snapshots", `${id}.json`), `${JSON.stringify({ format: "hermitcrab/1", parents, time: now, ...next } satisfies Snapshot, null, 2)}\n`);
+    const snapshot = { format: "hermitcrab/1" as const, parents, time: now, ...next };
+    await writeSafely(join(this.#folder, "snapshots", `${id}.json`), `${JSON.stringify({ ...snapshot, sum: sumOf(snapshot) } satisfies Snapshot, null, 2)}\n`);
     return [id];
   }
 }

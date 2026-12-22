@@ -35,6 +35,8 @@ export interface Change {
   why: string;
   /** Commands this change lets the AI run. */
   runs: string[];
+  /** The user has text of their own in this file, so its permissions stay as they are. */
+  shared?: boolean;
 }
 
 export interface Plan {
@@ -83,6 +85,8 @@ export interface Contents {
   facts: Fact[];
   /** Files that two computers changed differently. The first version is the one in `setup`. */
   clashes: { path: string; versions: (SetupEntry | null)[] }[];
+  /** Facts that two computers changed differently. The first version is the one in `facts`. */
+  factClashes?: Fact[][];
   version: Version;
 }
 

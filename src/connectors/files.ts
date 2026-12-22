@@ -39,9 +39,10 @@ const SKIP = new Set([".git", "node_modules", ".DS_Store"]);
 
 /**
  * Every file under a folder, sorted by path. A link is followed only while it stays inside
- * the folder, so it can't pull in a private file from somewhere else.
+ * the folder, so it can't pull in a private file from somewhere else. `unread` is called when a file
+ * can't be read this time, so that nobody takes it for removed.
  */
-export async function readTree(root: string, label: string, leftOut: LeftOut[]): Promise<Map<string, SetupEntry>> {
+export async function readTree(root: string, label: string, leftOut: LeftOut[], unread: () => void = () => {}): Promise<Map<string, SetupEntry>> {
   const files = new Map<string, SetupEntry>();
   const top = await realpath(root).catch(() => null);
   if (!top) return files;
@@ -58,6 +59,7 @@ export async function readTree(root: string, label: string, leftOut: LeftOut[]):
       const real = await realpath(full).catch(() => null);
       if (!real) {
         skip(path, "This link points to nothing.");
+        unread();
         continue;
       }
       if (entry.isSymbolicLink() && !(real === top || real.startsWith(top + sep))) {
@@ -71,7 +73,10 @@ export async function readTree(root: string, label: string, leftOut: LeftOut[]):
       } else if (info.isFile()) {
         const bytes = await readFile(real).catch(() => null);
         if (bytes) files.set(path, { bytes, executable: (info.mode & 0o111) !== 0 });
-        else skip(path, "This file couldn't be read.");
+        else {
+          skip(path, "This file couldn't be read.");
+          unread();
+        }
       } else skip(path, "This isn't an ordinary file.");
     }
   };

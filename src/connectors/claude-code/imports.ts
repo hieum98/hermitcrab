@@ -11,8 +11,9 @@ const IN_SENTENCE = /(?:^|[\s(])@([\w~./-]*[\w-])/g;
  * Codex doesn't know Claude Code's `@path` lines, so each one is replaced by the file's text.
  * A file arrives once, even when several lines or a loop ask for it: `seen` holds the files that already did.
  */
-export async function inlineImports(file: string, home: string, seen = new Set<string>()): Promise<{ text: string; leftOut: LeftOut[] }> {
+export async function inlineImports(file: string, home: string, seen = new Set<string>()): Promise<{ text: string; leftOut: LeftOut[]; unread?: boolean }> {
   const leftOut: LeftOut[] = [];
+  const state = { unread: false };
   const top = await realpath(home);
   seen.add(await realpath(file));
 
@@ -55,6 +56,7 @@ export async function inlineImports(file: string, home: string, seen = new Set<s
         seen.add(found.real);
         const text = await expand(found.real, depth + 1).catch(() => null);
         if (text === null) {
+          state.unread = true;
           leftOut.push({ item: `@${wanted}`, reason: "The file couldn't be read. The line was kept as it is." });
           out.push(line);
         } else out.push(...text.replace(/\n$/, "").split("\n"));
@@ -71,5 +73,6 @@ export async function inlineImports(file: string, home: string, seen = new Set<s
     }
   };
 
-  return { text: await expand(file, 0), leftOut };
+  const text = await expand(file, 0);
+  return state.unread ? { text, leftOut, unread: true } : { text, leftOut };
 }

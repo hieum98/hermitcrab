@@ -85,7 +85,7 @@ async function leadsToClaude(realHome: string, path: string): Promise<boolean> {
 function sharedFile(path: string, before: { bytes: Uint8Array | null; text: string }, after: string, why: string, runs: string[] = []): Change[] {
   if (after === before.text) return [];
   const action = before.bytes === null ? "create" : after === "" ? "delete" : "update";
-  return [{ path, action, before: before.bytes ? sha256(before.bytes) : null, after: action === "delete" ? null : encode(after), executable: false, why, runs }];
+  return [{ path, action, before: before.bytes ? sha256(before.bytes) : null, after: action === "delete" ? null : encode(after), executable: false, why, runs, shared: true }];
 }
 
 async function planInstructions(realHome: string, instructions: string, unread: string[], leftOut: LeftOut[]): Promise<Change[]> {

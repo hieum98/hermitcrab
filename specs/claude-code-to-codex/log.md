@@ -29,3 +29,7 @@ Verdict on each: fixed as task T7, tests first, except the last part of F15: the
 - Decided: a lock from another computer (a shared home folder) is never taken over, because its process can't be checked from here.
 - Locked-test change, minutes after locking: `merge.test.ts`, the mirror property. Its table of kinds left out "differs" (both sides new and different), which the design's table has as "ask". The entry was added; nothing was loosened. A type error in the same test was fixed.
 - Found: in this version of fast-check, `fc.assert` must be awaited. One test wasn't, and would have passed without checking. Fixed before locking.
+
+## Fresh review of milestone 2: 15 flags
+G1 fact edits lost when two computers save. G2 a personal fact can return to the general half. G3 undo stuck by a missing folder or damaged backup. G4 the spec's own "I prefer tabs" example not matched. G5 more unreadable files planned as removals. G6 losing the right to run never applied. G7 a damaged content file kept on a new save. G8 small damage in a snapshot unnoticed. G9 the lock can be held twice. G10 an edit during writing lost. G11 a link to a missing file replaced. G12 "gone" facts wrong both ways. G13 three latest snapshots joined on the wrong base. G14 an empty plan counts as a run. G15 four more key shapes.
+Verdict: all fixed as task T13, tests first. The reviewer also reported that `npx` made npm check its own version online once; nothing of the project was sent.

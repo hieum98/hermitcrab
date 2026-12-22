@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { chmod, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { chmod, mkdir, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { UserError, type Change, type Plan, type Written } from "../core/types.ts";
 import { readJson, writeJson, writeSafely } from "../machine/folder.ts";
@@ -55,13 +55,25 @@ async function current(path: string): Promise<{ bytes: Uint8Array; mode: number 
   }
 }
 
-/** Follows a link to the file it means, so that writing doesn't replace the link. */
+/** Follows a link to the file it means, also when that file isn't there yet, so that writing doesn't replace the link. */
 async function realPath(home: string, path: string): Promise<string> {
   const full = join(home, path);
   const inside = relative(home, full);
   if (!inside || inside.startsWith("..") || path.startsWith(sep) || path.includes("\0")) throw new UserError("unsafe-path", "The plan names a file outside your home folder, so nothing was changed.");
-  return realpath(full).catch(() => full);
+  return follow(full);
 }
+
+async function follow(path: string, steps = 0): Promise<string> {
+  const real = await realpath(path).catch(() => null);
+  if (real) return real;
+  const target = await readlink(path).catch(() => null);
+  if (target === null) return path;
+  if (steps > 20) throw new UserError("failed", `The link ${path} leads in a circle, so nothing was changed.`);
+  return follow(resolve(dirname(path), target), steps + 1);
+}
+
+/** What stops a run halfway because a file isn't as the user saw it. */
+const changedSince = (path: string) => new UserError("changed", `~/${path} changed since the plan was shown. Nothing was changed. Run the same command again to see a new plan.`);
 
 /** Puts bytes in place in one step: a reader sees the old file or the new one. */
 async function put(path: string, bytes: Uint8Array, mode: number): Promise<void> {
@@ -78,6 +90,7 @@ async function put(path: string, bytes: Uint8Array, mode: number): Promise<void>
 
 /** Writes a plan the user agreed to. Backs up first, and puts everything back if any step fails. */
 export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite?: (n: number) => void } = {}): Promise<{ run: string }> {
+  if (plan.changes.length === 0) return { run: "" };
   const written = await readWritten(places.machine);
   const work: { change: Change; item: Item; mode: number }[] = [];
   const id = await nextRun(places.machine);
@@ -87,13 +100,14 @@ export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite
     const real = await realPath(places.home, change.path);
     const now = await current(real);
     if ((now ? hash(now.bytes) : null) !== change.before) {
-      throw new UserError("changed", `~/${change.path} changed since the plan was shown. Nothing was changed. Run the same command again to see a new plan.`);
+      throw changedSince(change.path);
     }
     const before = now && { hash: hash(now.bytes), mode: now.mode, backup: `files/${n}` };
     if (now && before) await writeSafely(join(folder, before.backup), now.bytes);
     const item: Item = { path: change.path, real, before, after: change.after && hash(change.after), written: written[change.path] ?? null };
-    // Codex's settings can hold keys, so a new file is for the user only.
-    const mode = change.executable ? (now?.mode ?? 0o600) | 0o100 : now?.mode ?? 0o600;
+    // An AI's settings can hold keys, so a new file is for the user only.
+    const old = now?.mode ?? 0o600;
+    const mode = change.executable ? old | 0o100 : change.shared ? old : old & ~0o111;
     work.push({ change, item, mode });
   }
 
@@ -104,6 +118,8 @@ export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite
     for (const path of manifest.folders) await mkdir(path, { recursive: true });
     for (const [n, { change, item, mode }] of work.entries()) {
       hooks.beforeWrite?.(n);
+      const now = await current(item.real);
+      if ((now ? hash(now.bytes) : null) !== change.before) throw new Error(`~/${change.path} changed meanwhile`);
       if (change.after) await put(item.real, change.after, mode);
       else await rm(item.real);
     }
@@ -115,8 +131,9 @@ export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite
     await writeJson(writtenPath(places.machine), next);
     await writeJson(join(folder, "manifest.json"), { ...manifest, state: "done" });
   } catch (error) {
-    await putBack(folder, manifest, places.machine, "put-back");
-    throw new UserError("failed", `Writing stopped (${error instanceof Error ? error.message : "unknown reason"}). Every file was put back as it was, so nothing changed.`);
+    const { skipped } = await putBack(folder, manifest, places.machine, "put-back");
+    const rest = skipped.length > 0 ? `The files were put back as they were, except those someone else changed: ${skipped.map((path) => `~/${path}`).join(", ")}.` : "Every file was put back as it was, so nothing changed.";
+    throw new UserError("failed", `Writing stopped (${error instanceof Error ? error.message : "unknown reason"}). ${rest}`);
   }
   return { run: id };
 }
@@ -138,7 +155,7 @@ async function missingFolders(files: string[]): Promise<string[]> {
   return [...missing].sort((a, b) => a.length - b.length);
 }
 
-/** Brings back what a run changed. A file that someone edited since is skipped. */
+/** Brings back what a run changed. A file that someone edited since, or whose backup is damaged, is skipped. */
 async function putBack(folder: string, manifest: Manifest, machine: string, state: "undone" | "put-back"): Promise<{ restored: string[]; skipped: string[] }> {
   const restored: string[] = [];
   const skipped: string[] = [];
@@ -148,13 +165,14 @@ async function putBack(folder: string, manifest: Manifest, machine: string, stat
     const now = await current(item.real);
     const is = now ? hash(now.bytes) : null;
     const was = item.before?.hash ?? null;
-    if (is !== was && is !== item.after) {
+    const backup = item.before && (await readFile(join(folder, item.before.backup)).catch(() => null));
+    const needsBackup = item.before !== null && (is !== was || now?.mode !== item.before.mode);
+    if ((is !== was && is !== item.after) || (needsBackup && (!backup || hash(backup) !== was))) {
       skipped.push(item.path);
       continue;
     }
-    if (item.before && (is !== was || now?.mode !== item.before.mode)) {
-      const backup = await readFile(join(folder, item.before.backup));
-      if (hash(backup) !== item.before.hash) throw new UserError("damaged", `The backup of ~/${item.path} in ${folder} is damaged, so it wasn't put back.`);
+    if (needsBackup && item.before && backup) {
+      await mkdir(dirname(item.real), { recursive: true });
       await put(item.real, backup, item.before.mode);
     } else if (!item.before && now) await rm(item.real);
     if (is !== was || is === item.after) restored.push(item.path);

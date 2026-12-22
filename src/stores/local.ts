@@ -1,6 +1,6 @@
 import { chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { mergeSetup } from "../core/merge.ts";
+import { mergeSetup, sameEntry } from "../core/merge.ts";
 import type { Contents, Fact, KeyRef, Store, Version } from "../core/types.ts";
 import { combineText } from "../machine/combine.ts";
 import { SnapshotFolder, type Half } from "./snapshots.ts";
@@ -14,11 +14,15 @@ export function localStore(folder: string): Store {
   const contents = async (version: Version): Promise<Contents | null> => {
     const [general, personal] = [await joined(halves.general, version.general), await joined(halves.personal, version.personal)];
     if (!general || !personal) return null;
+    // A fact in both halves was being moved when a run was cut off. The personal one counts.
+    const facts = new Map([...general.half.facts, ...personal.half.facts].map((fact) => [fact.id, fact]));
+    const factClashes = [...general.factClashes, ...personal.factClashes];
     return {
       setup: general.half.files,
       keys: general.half.keys,
-      facts: [...general.half.facts, ...personal.half.facts].sort((a, b) => (a.id < b.id ? -1 : 1)),
+      facts: [...facts.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
       clashes: general.clashes,
+      ...(factClashes.length > 0 && { factClashes }),
       version,
     };
   };
@@ -42,45 +46,59 @@ export function localStore(folder: string): Store {
   };
 }
 
+interface Joined {
+  half: Half;
+  clashes: Contents["clashes"];
+  factClashes: Fact[][];
+}
+
 /** Reads several latest snapshots as one. What only one of them changed is taken from it. */
-async function joined(folder: SnapshotFolder, ids: string[]): Promise<{ half: Half; clashes: Contents["clashes"] } | null> {
-  const [first, ...rest] = [...ids].sort();
-  if (!first) return { half: { files: new Map(), keys: [], facts: [] }, clashes: [] };
-  let half = await folder.read(first);
-  if (!half) return null;
+async function joined(folder: SnapshotFolder, ids: string[]): Promise<Joined | null> {
   const clashes: Contents["clashes"] = [];
-  for (const id of rest) {
-    const newer = await folder.read(id);
-    if (!newer) return null;
-    const parent = await folder.commonParent(first, id);
+  const factClashes: Fact[][] = [];
+  let nodes: { half: Half; history: Set<string>; last: string }[] = [];
+  for (const id of [...ids].sort()) {
+    const half = await folder.read(id);
+    if (!half) return null;
+    nodes.push({ half, history: await folder.history(id), last: id });
+  }
+  while (nodes.length > 1) {
+    // The two that parted most recently go first, so that each pair is compared with its own nearest parent.
+    const pairs = nodes.flatMap((a, i) => nodes.slice(i + 1).map((b) => ({ a, b, parent: [...a.history].filter((id) => b.history.has(id)).sort().at(-1) ?? "" })));
+    const { a, b, parent } = pairs.sort((x, y) => (x.parent > y.parent ? -1 : 1))[0] as (typeof pairs)[0];
+    const [older, newer] = a.last < b.last ? [a, b] : [b, a];
     const base = parent ? await folder.read(parent) : null;
-    const files = new Map(newer.files);
-    for (const item of await mergeSetup(base?.files ?? null, half.files, newer.files, combineText)) {
+    const files = new Map(newer.half.files);
+    for (const item of await mergeSetup(base?.files ?? null, older.half.files, newer.half.files, combineText)) {
       // Nobody is there to ask yet. "Removed on one side, untouched on the other" needs no question here.
-      const untouched = item.kind === "removed-here" && (await sameAs(base, item.path, newer));
+      const untouched = item.kind === "removed-here" && sameEntry(base?.files.get(item.path), item.store);
       const result = untouched ? null : item.result;
       if (result) files.set(item.path, result);
       else files.delete(item.path);
       if (item.ask && !untouched) clashes.push({ path: item.path, versions: [item.result, item.here] });
     }
-    half = { files: new Map([...files].sort(([a], [b]) => (a < b ? -1 : 1))), keys: joinKeys(half.keys, newer.keys), facts: joinFacts(half.facts, newer.facts) };
+    const facts = joinFacts(base?.facts ?? [], older.half.facts, newer.half.facts);
+    factClashes.push(...facts.clashes);
+    const half = { files: new Map([...files].sort(([x], [y]) => (x < y ? -1 : 1))), keys: joinKeys(older.half.keys, newer.half.keys), facts: facts.facts };
+    nodes = [...nodes.filter((node) => node !== a && node !== b), { half, history: new Set([...a.history, ...b.history]), last: newer.last }];
   }
-  return { half, clashes };
-}
-
-async function sameAs(base: Half | null, path: string, other: Half): Promise<boolean> {
-  const [a, b] = [base?.files.get(path), other.files.get(path)];
-  return a !== undefined && b !== undefined && a.executable === b.executable && Buffer.from(a.bytes).equals(b.bytes);
+  return { half: nodes[0]?.half ?? { files: new Map(), keys: [], facts: [] }, clashes, factClashes };
 }
 
 const joinKeys = (a: KeyRef[], b: KeyRef[]): KeyRef[] => [...new Map([...a, ...b].map((key) => [`${key.name}\n${key.usedBy}`, key])).values()].sort((x, y) => (`${x.name} ${x.usedBy}` < `${y.name} ${y.usedBy}` ? -1 : 1));
 
-/** Facts are only ever added or marked, never deleted, so both lists together hold everything. The latest mark counts. */
-function joinFacts(a: Fact[], b: Fact[]): Fact[] {
-  const all = new Map(a.map((fact) => [fact.id, fact]));
-  for (const fact of b) {
-    const other = all.get(fact.id);
-    if (!other || fact.updated >= other.updated) all.set(fact.id, fact);
+/** Compares facts one by one with the version both sides started from. */
+function joinFacts(base: Fact[], older: Fact[], newer: Fact[]): { facts: Fact[]; clashes: Fact[][] } {
+  const [b, o, n] = [base, older, newer].map((list) => new Map(list.map((fact) => [fact.id, fact]))) as [Map<string, Fact>, Map<string, Fact>, Map<string, Fact>];
+  const same = (x?: Fact, y?: Fact) => JSON.stringify(x) === JSON.stringify(y);
+  const facts: Fact[] = [];
+  const clashes: Fact[][] = [];
+  for (const id of new Set([...o.keys(), ...n.keys()])) {
+    const [was, one, two] = [b.get(id), o.get(id), n.get(id)];
+    const kept = same(one, two) || same(one, was) ? two : same(two, was) ? one : (two ?? one);
+    if (kept) facts.push(kept);
+    // A clash only when what it says differs, not when each side merely noted another place.
+    if (one && two && !same(one, was) && !same(two, was) && (one.text !== two.text || one.status !== two.status)) clashes.push([two, one]);
   }
-  return [...all.values()];
+  return { facts, clashes };
 }
