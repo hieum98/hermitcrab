@@ -180,4 +180,13 @@ describe("R33: a run cut off while writing", () => {
     expect(await recover(place)).toEqual([]);
     expect(await undoLast(place)).toBeNull();
   });
+
+  it("test_r33_a_half_written_file_beside_the_target_is_removed", async () => {
+    const place = await places({ "a.txt": "old" });
+    const json = JSON.stringify(await planFor(place.home, { "a.txt": "new" }), (key, value: unknown) => (key === "after" && value ? Buffer.from(Object.values(value as object) as number[]).toString("base64") : value));
+    spawnSync(process.execPath, [new URL("./crash.ts", import.meta.url).pathname, place.home, place.machine, "0", json]);
+    await fill(place.home, { "a.txt.hermitcrab-0123abcd": "ne", "a.txt.hermitcrab-notes": "mine" });
+    await recover(place);
+    expect((await readdir(place.home)).sort()).toEqual(["a.txt", "a.txt.hermitcrab-notes"]);
+  });
 });

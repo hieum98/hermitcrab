@@ -1,5 +1,5 @@
 # from: spec.md@48bcc815 core.md@e66a76f8 brief.md@a3397d45
-5bc791c567ec75caf617a60138fe2bb60afca0abe22751d7074573afeafc171b  test/claude-code-to-codex/apply.test.ts
+5b547faa4fa7b6a30898fa2065e0382d46033f14124d0e32d325cb4c17c7d296  test/claude-code-to-codex/apply.test.ts
 422e700cf3f987412c406242d61d59b6c2edd2958d84c440beb016a8b38818e1  test/claude-code-to-codex/chatgpt-foxpack.test.ts
 f80890138fc8f5446cf47e29675d65c989675498ea7d8dfd410b3ac528b003a6  test/claude-code-to-codex/chatgpt.test.ts
 714c9570185699d4db3fd1373ebc940ddfe9588348ce0cab920aed9dfe627a4a  test/claude-code-to-codex/codex-plan.test.ts

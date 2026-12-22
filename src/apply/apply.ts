@@ -1,15 +1,200 @@
-import type { Plan, Written } from "../core/types.ts";
+import { createHash, randomUUID } from "node:crypto";
+import { chmod, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative, sep } from "node:path";
+import { z } from "zod";
+import { UserError, type Change, type Plan, type Written } from "../core/types.ts";
+import { readJson, writeJson, writeSafely } from "../machine/folder.ts";
 
-export interface Places { home: string; machine: string }
-export async function applyPlan(_plan: Plan, _places: Places, _hooks: { beforeWrite?: (n: number) => void } = {}): Promise<{ run: string }> {
-  return { run: "" };
+// The only part of Hermitcrab that changes an AI's files.
+
+export interface Places {
+  /** The home folder the plan's paths start from. */
+  home: string;
+  /** Hermitcrab's own folder, for backups and for what it wrote. */
+  machine: string;
 }
-export async function undoLast(_places: Places): Promise<{ restored: string[]; skipped: string[] } | null> {
-  return null;
+
+const Item = z.object({
+  path: z.string(),
+  /** Where the file really stands, when a link leads there. */
+  real: z.string(),
+  before: z.object({ hash: z.string(), mode: z.number(), backup: z.string() }).nullable(),
+  after: z.string().nullable(),
+  /** What written.json said about this file before the run. */
+  written: z.string().nullable(),
+});
+type Item = z.infer<typeof Item>;
+
+const Manifest = z.object({
+  time: z.string(),
+  target: z.string(),
+  home: z.string(),
+  /** applying: cut off unless this run is still going. done: can be undone. */
+  state: z.enum(["applying", "done", "undone", "put-back"]),
+  items: z.array(Item),
+  /** Folders this run made, the deepest last. */
+  folders: z.array(z.string()),
+});
+type Manifest = z.infer<typeof Manifest>;
+
+const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+const writtenPath = (machine: string) => join(machine, "written.json");
+
+/** What Hermitcrab last wrote, as path -> hash. */
+export async function readWritten(machine: string): Promise<Written> {
+  return (await readJson(writtenPath(machine), z.record(z.string(), z.string()))) ?? {};
 }
-export async function recover(_places: Places): Promise<string[]> {
-  return [];
+
+async function current(path: string): Promise<{ bytes: Uint8Array; mode: number } | null> {
+  try {
+    const [bytes, info] = [await readFile(path), await stat(path)];
+    return { bytes, mode: info.mode & 0o777 };
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
+    throw error;
+  }
 }
-export async function readWritten(_machine: string): Promise<Written> {
-  return {};
+
+/** Follows a link to the file it means, so that writing doesn't replace the link. */
+async function realPath(home: string, path: string): Promise<string> {
+  const full = join(home, path);
+  const inside = relative(home, full);
+  if (!inside || inside.startsWith("..") || path.startsWith(sep) || path.includes("\0")) throw new UserError("unsafe-path", "The plan names a file outside your home folder, so nothing was changed.");
+  return realpath(full).catch(() => full);
+}
+
+/** Puts bytes in place in one step: a reader sees the old file or the new one. */
+async function put(path: string, bytes: Uint8Array, mode: number): Promise<void> {
+  const temp = `${path}.hermitcrab-${randomUUID().slice(0, 8)}`;
+  try {
+    await writeFile(temp, bytes, { mode: 0o600, flush: true });
+    await chmod(temp, mode);
+    await rename(temp, path);
+  } catch (error) {
+    await rm(temp, { force: true });
+    throw error;
+  }
+}
+
+/** Writes a plan the user agreed to. Backs up first, and puts everything back if any step fails. */
+export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite?: (n: number) => void } = {}): Promise<{ run: string }> {
+  const written = await readWritten(places.machine);
+  const work: { change: Change; item: Item; mode: number }[] = [];
+  const id = await nextRun(places.machine);
+  const folder = join(places.machine, "runs", id);
+
+  for (const [n, change] of plan.changes.entries()) {
+    const real = await realPath(places.home, change.path);
+    const now = await current(real);
+    if ((now ? hash(now.bytes) : null) !== change.before) {
+      throw new UserError("changed", `~/${change.path} changed since the plan was shown. Nothing was changed. Run the same command again to see a new plan.`);
+    }
+    const before = now && { hash: hash(now.bytes), mode: now.mode, backup: `files/${n}` };
+    if (now && before) await writeSafely(join(folder, before.backup), now.bytes);
+    const item: Item = { path: change.path, real, before, after: change.after && hash(change.after), written: written[change.path] ?? null };
+    // Codex's settings can hold keys, so a new file is for the user only.
+    const mode = change.executable ? (now?.mode ?? 0o600) | 0o100 : now?.mode ?? 0o600;
+    work.push({ change, item, mode });
+  }
+
+  const manifest: Manifest = { time: new Date().toISOString(), target: plan.target, home: places.home, state: "applying", items: work.map((w) => w.item), folders: await missingFolders(work.filter((w) => w.change.after).map((w) => w.item.real)) };
+  await writeJson(join(folder, "manifest.json"), manifest);
+
+  try {
+    for (const path of manifest.folders) await mkdir(path, { recursive: true });
+    for (const [n, { change, item, mode }] of work.entries()) {
+      hooks.beforeWrite?.(n);
+      if (change.after) await put(item.real, change.after, mode);
+      else await rm(item.real);
+    }
+    const next = { ...written };
+    for (const { path, after } of manifest.items) {
+      if (after) next[path] = after;
+      else delete next[path];
+    }
+    await writeJson(writtenPath(places.machine), next);
+    await writeJson(join(folder, "manifest.json"), { ...manifest, state: "done" });
+  } catch (error) {
+    await putBack(folder, manifest, places.machine, "put-back");
+    throw new UserError("failed", `Writing stopped (${error instanceof Error ? error.message : "unknown reason"}). Every file was put back as it was, so nothing changed.`);
+  }
+  return { run: id };
+}
+
+/** A run that was cut off can leave the new file beside the old one, under the name `put` gave it. */
+async function removeHalfWritten(path: string): Promise<void> {
+  const start = `${basename(path)}.hermitcrab-`;
+  for (const name of await readdir(dirname(path)).catch(() => [])) {
+    if (name.startsWith(start) && /^[0-9a-f]{8}$/.test(name.slice(start.length))) await rm(join(dirname(path), name), { force: true });
+  }
+}
+
+/** The folders that don't exist yet above these files, from the top down. */
+async function missingFolders(files: string[]): Promise<string[]> {
+  const missing = new Set<string>();
+  for (const file of files) {
+    for (let at = dirname(file); !missing.has(at) && !(await stat(at).catch(() => null)); at = dirname(at)) missing.add(at);
+  }
+  return [...missing].sort((a, b) => a.length - b.length);
+}
+
+/** Brings back what a run changed. A file that someone edited since is skipped. */
+async function putBack(folder: string, manifest: Manifest, machine: string, state: "undone" | "put-back"): Promise<{ restored: string[]; skipped: string[] }> {
+  const restored: string[] = [];
+  const skipped: string[] = [];
+  const written = await readWritten(machine);
+  for (const item of [...manifest.items].reverse()) {
+    await removeHalfWritten(item.real);
+    const now = await current(item.real);
+    const is = now ? hash(now.bytes) : null;
+    const was = item.before?.hash ?? null;
+    if (is !== was && is !== item.after) {
+      skipped.push(item.path);
+      continue;
+    }
+    if (item.before && (is !== was || now?.mode !== item.before.mode)) {
+      const backup = await readFile(join(folder, item.before.backup));
+      if (hash(backup) !== item.before.hash) throw new UserError("damaged", `The backup of ~/${item.path} in ${folder} is damaged, so it wasn't put back.`);
+      await put(item.real, backup, item.before.mode);
+    } else if (!item.before && now) await rm(item.real);
+    if (is !== was || is === item.after) restored.push(item.path);
+    if (item.written) written[item.path] = item.written;
+    else delete written[item.path];
+  }
+  // Only folders this run made, and only while they're empty.
+  for (const path of [...manifest.folders].reverse()) await rmdir(path).catch(() => {});
+  await writeJson(writtenPath(machine), written);
+  await writeJson(join(folder, "manifest.json"), { ...manifest, state });
+  return { restored: restored.reverse(), skipped: skipped.reverse() };
+}
+
+/** Later runs get names that sort later, even within one millisecond or with a clock that runs behind. */
+async function nextRun(machine: string): Promise<string> {
+  const last = (await readdir(join(machine, "runs")).catch(() => [])).sort().at(-1)?.split("-")[0] ?? "";
+  const now = new Date().toISOString().replace(/[-:.]/g, "");
+  return `${now > last ? now : `${last}0`}-${randomUUID().slice(0, 8)}`;
+}
+
+async function runs(machine: string): Promise<{ folder: string; manifest: Manifest }[]> {
+  const root = join(machine, "runs");
+  const out: { folder: string; manifest: Manifest }[] = [];
+  for (const id of (await readdir(root).catch(() => [])).sort()) {
+    const manifest = await readJson(join(root, id, "manifest.json"), Manifest);
+    if (manifest) out.push({ folder: join(root, id), manifest });
+  }
+  return out;
+}
+
+/** Undoes the last run that wasn't undone yet. Null when there's none. */
+export async function undoLast(places: Places): Promise<{ restored: string[]; skipped: string[] } | null> {
+  const last = (await runs(places.machine)).filter((run) => run.manifest.state === "done" && run.manifest.home === places.home).at(-1);
+  return last ? putBack(last.folder, last.manifest, places.machine, "undone") : null;
+}
+
+/** Puts back a run that was cut off, for example by a power cut. Returns the files it brought back. */
+export async function recover(places: Places): Promise<string[]> {
+  const cut = (await runs(places.machine)).filter((run) => run.manifest.state === "applying" && run.manifest.home === places.home);
+  const restored: string[] = [];
+  for (const run of cut.reverse()) restored.push(...(await putBack(run.folder, run.manifest, places.machine, "put-back")).restored);
+  return restored;
 }

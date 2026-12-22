@@ -14,5 +14,5 @@
 - [x] T8. Tests for R16 to R22; see them fail; lock. 2d7ab97fea3c39c8520efb78dd8503bd8e7667ed
 - [x] T9. Machine folder: paths, JSON files, lock. (R16, R17) cea9ff60f3a3a878bd83b222e5f958222003dc17
 - [x] T10. Tidying, matching facts, merging setups. (R18, R19) cea9ff60f3a3a878bd83b222e5f958222003dc17
-- [ ] T11. Local store. (R20)
+- [x] T11. Local store. (R20) e9fa47aac42f68f538e72bc130a5e383d5808a21
 - [ ] T12. Apply, undo, putting back a cut-off run. (R21, R22)
