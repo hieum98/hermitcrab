@@ -1,16 +1,14 @@
 import type { Fact, SetupEntry } from "../../core/types.ts";
-import { encode, joinFrontmatter } from "../files.ts";
+import { ABOUT_MARK, encode, joinFrontmatter } from "../files.ts";
 
 /** The most bytes the block in AGENTS.md may take, its two mark lines included. */
 export const BLOCK_LIMIT = 4096;
 const MARKS = 100;
 
-/** Stands in the skill, so that a later collect knows it for Hermitcrab's own. */
-export const ABOUT_MARK = "<!-- hermitcrab:about-the-user -->";
-
-const size = (text: string) => new TextEncoder().encode(text).length;
+/** Line ends count double, because the user's file may use Windows ones. */
+const size = (text: string) => new TextEncoder().encode(text).length + (text.match(/\n/g)?.length ?? 0);
 /** A fact as one bullet, however many lines it has. The words stay as they are. */
-const bullet = (fact: Fact) => `- ${fact.text.trim().replace(/\r?\n/g, "\n").replace(/\n(?!\n|$)/g, "\n  ")}\n`;
+const bullet = (fact: Fact) => `- ${fact.under ? `${fact.under}: ` : ""}${fact.text.trim().replace(/\r?\n/g, "\n").replace(/\n(?!\n|$)/g, "\n  ")}\n`;
 const RANK: Partial<Record<Fact["kind"], number>> = { instruction: 0, preference: 1 };
 const newestFirst = (a: Fact, b: Fact) => (a.updated === b.updated ? (a.id < b.id ? -1 : 1) : a.updated > b.updated ? -1 : 1);
 
@@ -24,11 +22,12 @@ const FILES: { name: string; title: string; says: string; kinds: Fact["kind"][] 
 /**
  * Writes what's known about the user: a short block that Codex always reads, and a skill with the rest.
  * Codex shows its model only a skill's name, so the block says what the skill holds and when to open it.
+ * Without a name for the skill, or room for a block, the other one takes what it can. `missing` counts the rest.
  */
-export function writeAbout(facts: Fact[], skillName: string): { block: string; files: Map<string, SetupEntry> } {
+export function writeAbout(facts: Fact[], skillName: string | null, canBlock = true): { block: string; files: Map<string, SetupEntry>; missing: number } {
   const active = facts.filter((fact) => fact.status === "active").sort(newestFirst);
   const files = new Map<string, SetupEntry>();
-  if (active.length === 0) return { block: "", files };
+  if (active.length === 0) return { block: "", files, missing: 0 };
 
   const everywhere = active.filter((fact) => fact.scope === "all");
   const inProjects = active.filter((fact) => fact.scope !== "all");
@@ -37,7 +36,7 @@ export function writeAbout(facts: Fact[], skillName: string): { block: string; f
 
   const title = "## About the user\n\n";
   const pointer = `\nThe \`${skillName}\` skill holds more about the user, their projects and the people they work with. Open it when a request touches on any of those, or when knowing the user better would change your answer.\n`;
-  let room = BLOCK_LIMIT - MARKS - size(title) - size(pointer);
+  let room = !canBlock ? 0 : BLOCK_LIMIT - MARKS - size(title) - size(pointer);
   const inBlock: Fact[] = [];
   for (const fact of first) {
     const cost = size(bullet(fact));
@@ -47,9 +46,10 @@ export function writeAbout(facts: Fact[], skillName: string): { block: string; f
   }
 
   const rest = everywhere.filter((fact) => !inBlock.includes(fact));
+  if (!skillName) return { block: inBlock.length > 0 ? `${title}${inBlock.map(bullet).join("")}` : "", files, missing: rest.length + inProjects.length };
   const contents: string[] = [];
   const add = (name: string, says: string, text: string) => {
-    files.set(name, { bytes: encode(text), executable: false });
+    files.set(name, { bytes: encode(`${ABOUT_MARK}\n\n${text}`), executable: false });
     contents.push(`- [${name}](${name}): ${says}`);
   };
   for (const { name, title: heading, says, kinds } of FILES) {
@@ -68,5 +68,6 @@ export function writeAbout(facts: Fact[], skillName: string): { block: string; f
     );
     files.set("SKILL.md", { bytes: encode(main), executable: false });
   }
-  return { block: `${title}${inBlock.map(bullet).join("")}${files.size > 0 ? pointer : ""}`.trimEnd().concat("\n"), files };
+  if (!canBlock) return { block: "", files, missing: 0 };
+  return { missing: 0, block: `${title}${inBlock.map(bullet).join("")}${files.size > 0 ? pointer : ""}`.trimEnd().concat("\n"), files };
 }

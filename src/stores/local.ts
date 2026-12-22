@@ -16,7 +16,11 @@ export function localStore(folder: string): Store {
     if (!general || !personal) return null;
     // A fact in both halves was being moved when a run was cut off. The personal one counts.
     const facts = new Map([...general.half.facts, ...personal.half.facts].map((fact) => [fact.id, fact]));
-    const factClashes = [...general.factClashes, ...personal.factClashes];
+    const moved = general.half.facts.flatMap((fact) => {
+      const other = facts.get(fact.id);
+      return other && other !== fact && other.text !== fact.text ? [[other, fact]] : [];
+    });
+    const factClashes = [...general.factClashes, ...personal.factClashes, ...moved];
     return {
       setup: general.half.files,
       keys: general.half.keys,
@@ -87,18 +91,34 @@ async function joined(folder: SnapshotFolder, ids: string[]): Promise<Joined | n
 
 const joinKeys = (a: KeyRef[], b: KeyRef[]): KeyRef[] => [...new Map([...a, ...b].map((key) => [`${key.name}\n${key.usedBy}`, key])).values()].sort((x, y) => (`${x.name} ${x.usedBy}` < `${y.name} ${y.usedBy}` ? -1 : 1));
 
-/** Compares facts one by one with the version both sides started from. */
+/** Compares facts one by one, field by field, with the version both sides started from. */
 function joinFacts(base: Fact[], older: Fact[], newer: Fact[]): { facts: Fact[]; clashes: Fact[][] } {
   const [b, o, n] = [base, older, newer].map((list) => new Map(list.map((fact) => [fact.id, fact]))) as [Map<string, Fact>, Map<string, Fact>, Map<string, Fact>];
-  const same = (x?: Fact, y?: Fact) => JSON.stringify(x) === JSON.stringify(y);
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
   const facts: Fact[] = [];
   const clashes: Fact[][] = [];
   for (const id of new Set([...o.keys(), ...n.keys()])) {
     const [was, one, two] = [b.get(id), o.get(id), n.get(id)];
-    const kept = same(one, two) || same(one, was) ? two : same(two, was) ? one : (two ?? one);
-    if (kept) facts.push(kept);
-    // A clash only when what it says differs, not when each side merely noted another place.
-    if (one && two && !same(one, was) && !same(two, was) && (one.text !== two.text || one.status !== two.status)) clashes.push([two, one]);
+    if (!one || !two) {
+      // Taken out on one side: that counts, unless the other side changed it.
+      const left = one ?? two;
+      if (left && !same(left, was)) facts.push(left);
+      continue;
+    }
+    const joined: Fact = { ...two };
+    let clash = false;
+    const settle = <K extends "text" | "under" | "kind" | "scope" | "home" | "status">(field: K) => {
+      if (same(one[field], two[field]) || same(one[field], was?.[field])) return;
+      if (same(two[field], was?.[field])) joined[field] = one[field];
+      else clash = true;
+    };
+    (["text", "under", "kind", "scope", "home", "status"] as const).forEach(settle);
+    joined.sources = [...new Map([...one.sources, ...two.sources].map((source) => [`${source.ai}\n${source.ref}`, source])).values()];
+    joined.replaces = [...new Set([...one.replaces, ...two.replaces])];
+    joined.updated = one.updated > two.updated ? one.updated : two.updated;
+    if (joined.under === undefined) delete joined.under;
+    facts.push(joined);
+    if (clash) clashes.push([joined, one]);
   }
   return { facts, clashes };
 }

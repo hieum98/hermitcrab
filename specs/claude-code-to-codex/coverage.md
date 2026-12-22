@@ -29,3 +29,11 @@ Review tests: `review-1` (42), across R1 to R13.
 | R20 | `store` (15), `review-2` (5) | pass |
 | R21 | `apply` (9), `review-2` (2) | pass |
 | R22 | `apply` (6), `review-2` (4) | pass |
+
+## Milestone 3
+| R | Tests | Result |
+|---|---|---|
+| R23 | `memory` (17) | pass |
+| R24 | `about` (9), with the real Codex once | pass |
+| R25 | `about` (2), with the real Codex once | pass, except that the spec's reason is wrong: Codex warns, it doesn't cut |
+| R26 | `about` (2) | pass |

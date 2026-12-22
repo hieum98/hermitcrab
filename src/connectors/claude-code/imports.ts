@@ -1,19 +1,28 @@
 import { readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { LeftOut } from "../../core/types.ts";
-import { decodeExactly, dropParts, splitFrontmatter } from "../files.ts";
+import { decodeExactly, splitFrontmatter, withoutOurs } from "../files.ts";
 
 const MAX_DEPTH = 4;
 const OWN_LINE = /^ {0,3}@((?:\\ |\S)+)\s*$/;
 const IN_SENTENCE = /(?:^|[\s(])@([\w~./-]*[\w-])/g;
 
+export interface Inlined {
+  text: string;
+  leftOut: LeftOut[];
+  /** Set when a file that was asked for couldn't be read. */
+  unread?: boolean;
+  /** What Hermitcrab wrote earlier and was taken out again, because a line or a link leads to Codex's AGENTS.md. */
+  ours?: string[];
+}
+
 /**
  * Codex doesn't know Claude Code's `@path` lines, so each one is replaced by the file's text.
  * A file arrives once, even when several lines or a loop ask for it: `seen` holds the files that already did.
  */
-export async function inlineImports(file: string, home: string, seen = new Set<string>()): Promise<{ text: string; leftOut: LeftOut[]; unread?: boolean }> {
+export async function inlineImports(file: string, home: string, seen = new Set<string>()): Promise<Inlined> {
   const leftOut: LeftOut[] = [];
-  const state = { unread: false };
+  const state = { unread: false, ours: [] as string[] };
   const top = await realpath(home);
   seen.add(await realpath(file));
 
@@ -31,7 +40,13 @@ export async function inlineImports(file: string, home: string, seen = new Set<s
     const whole = decodeExactly(await readFile(path));
     if (whole === null) throw new Error("not text");
     // A file that's pulled in brings its text, not the settings at its top.
-    const lines = dropParts(depth === 0 ? whole : splitFrontmatter(whole).body).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
+    const own = withoutOurs(depth === 0 ? whole : splitFrontmatter(whole).body);
+    state.ours.push(...own.setup);
+    if (own.broken) {
+      state.unread = true;
+      leftOut.push({ item: "AGENTS.md", reason: "A line of Hermitcrab's in it is missing, so nobody can tell where its part ends. Delete that part and run this again." });
+    }
+    const lines = own.text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").split("\n");
     const out: string[] = [];
     let fence = "";
     for (const line of lines) {
@@ -74,5 +89,5 @@ export async function inlineImports(file: string, home: string, seen = new Set<s
   };
 
   const text = await expand(file, 0);
-  return state.unread ? { text, leftOut, unread: true } : { text, leftOut };
+  return { text, leftOut, ...(state.unread ? { unread: true } : {}), ...(state.ours.length > 0 ? { ours: state.ours } : {}) };
 }

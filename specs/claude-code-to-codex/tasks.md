@@ -20,5 +20,6 @@
 
 ## Milestone 3
 - [x] T14. Tests for R23 to R26; see them fail; lock. 1dba0404474c004f94e53b0b198ca7266d36334f
-- [ ] T15. Collect memory as facts; skip what Hermitcrab wrote. (R23, R26)
-- [ ] T16. The block, the about-me skill, the length warning. (R24, R25)
+- [x] T15. Collect memory as facts; skip what Hermitcrab wrote. (R23, R26) 4007cac7a5442c04ee644b6e4d27d0c2d81f01e9
+- [x] T16. The block, the about-me skill, the length warning. (R24, R25) 4007cac7a5442c04ee644b6e4d27d0c2d81f01e9
+- [ ] T17. Fix the reviewer's flags H1 to H12, tests first.

@@ -46,7 +46,10 @@ const startLine = (name: string) => `<!-- hermitcrab:${name}:start -->`;
 
 export function findPart(text: string, name: string): Found {
   const got = find(text, new RegExp(`^${startLine(name)}\\r?\\n`, "m"), new RegExp(`^<!-- hermitcrab:${name}:end ([0-9a-f]*) -->(?:\\r?\\n|$)`, "m"));
-  if (!got) return { own: text, at: text.length, part: null, edited: false };
+  // A start without its end: nobody can tell what's ours, so it counts as edited. Only for the part about the user,
+  // because text the user wrote may hold a line like the start of the other one.
+  const lostEnd = !got && name === "about" && new RegExp(`^${startLine(name)}\\r?$`, "m").test(text);
+  if (!got) return { own: text, at: text.length, part: null, edited: lostEnd };
   return { own: got.before + got.after, at: got.before.length, part: unix(got.part).trim(), edited: checksum(got.part) !== got.note };
 }
 

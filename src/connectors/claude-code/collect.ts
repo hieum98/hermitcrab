@@ -3,14 +3,11 @@ import { join } from "node:path";
 import { withTempHome } from "../../bridge/temp-home.ts";
 import { runRulesync } from "../../bridge/rulesync.ts";
 import type { Setup, SetupEntry, Written } from "../../core/types.ts";
-import { decode, decodeExactly, encode, firstWords, joinFrontmatter, readOrNull, readTree, sha256, splitFrontmatter, writeTree } from "../files.ts";
+import { ABOUT_MARK, decode, decodeExactly, encode, firstWords, joinFrontmatter, readOrNull, readTree, sha256, splitFrontmatter, withoutOurs, writeTree } from "../files.ts";
 import { inlineImports } from "./imports.ts";
 import { nameKeys } from "./mcp-keys.ts";
 
 const NOT_TEXT = "It couldn't be read as text, so nothing about it was changed.";
-
-/** What Hermitcrab puts in the skill it writes about the user. */
-const OURS = /<!-- hermitcrab:about-the-user -->/;
 
 /**
  * Reads a Claude Code setup into one tree, in rulesync's layout. Changes nothing.
@@ -34,10 +31,14 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
     unread.push(path);
   };
   const list = (folder: string) => markdown(claude, folder, (path, reason) => missed(`~/.claude/${path}`, path.replace(/^agents/, "subagents"), reason));
-  const readText = async (path: string) => decodeExactly((await readOrNull(path)) ?? new Uint8Array())?.replace(/^\uFEFF/, "") ?? null;
+  const clean = (bytes: Uint8Array) => {
+    const text = decodeExactly(bytes)?.replace(/^\uFEFF/, "");
+    return text === undefined ? null : withoutOurs(text).text;
+  };
 
   // Instructions, with the files they pull in. A rule that CLAUDE.md pulls in already arrived.
   const arrived = new Set<string>();
+  const wroteEarlier: string[] = [];
   const rules = await list("rules");
   for (const path of ["CLAUDE.md", ...rules]) {
     const full = join(claude, path);
@@ -57,6 +58,7 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
     }
     leftOut.push(...got.leftOut);
     if (got.unread) unread.push(to);
+    wroteEarlier.push(...(got.ours ?? []));
     if (path === "CLAUDE.md") {
       stage(item, ".claude/CLAUDE.md", to, got.text);
       continue;
@@ -66,8 +68,20 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
     stage(item, `.claude/${to}`, to, joinFrontmatter(data, body));
   }
 
+  // A link to Codex's AGENTS.md can mean that Codex now has the only copy. Then what's there has to stay.
+  const collected = new Set([...staged.values()].flatMap((entry) => decode(entry.bytes).split("\n").map((line) => line.trim())));
+  const onlyInCodex = wroteEarlier.flatMap((part) => part.split(/\r?\n/)).filter((line) => line.trim() && !line.startsWith("Applies only to files matching ") && !collected.has(line.trim()));
+  if (onlyInCodex.length > 0) {
+    staged.delete(".claude/CLAUDE.md");
+    expected.delete("rules/CLAUDE.md");
+    missed("~/.claude/CLAUDE.md", "rules/CLAUDE.md", "It leads to Codex's AGENTS.md, and some of your instructions now stand only there. They stay as they are.");
+  }
+
   for (const path of [...(await list("commands")), ...(await list("agents"))]) {
-    if (ours.has(await realpath(join(claude, path)))) continue;
+    if (ours.has(await realpath(join(claude, path)))) {
+      unread.push(path.replace(/^agents/, "subagents")); // it leads to Codex's copy, which may be the only one
+      continue;
+    }
     const isAgent = path.startsWith("agents/");
     const item = isAgent ? `subagent ${path.slice(7, -3)}` : `command ${path.slice(9, -3)}`;
     // Folders of subagents only sort them. The converter and Codex have none.
@@ -76,7 +90,7 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
       missed(item, to, "Another subagent has the same name once folders are left out.");
       continue;
     }
-    const text = await readText(join(claude, path));
+    const text = clean((await readOrNull(join(claude, path))) ?? new Uint8Array());
     const { data, body } = splitFrontmatter(text ?? "");
     if (text === null) missed(item, to, NOT_TEXT);
     else if (!isAgent) stage(item, `.claude/${path}`, to, joinFrontmatter(data, body));
@@ -90,8 +104,12 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
     const item = `skill ${name}`;
     const found = await readTree(join(claude, "skills", name), item, leftOut, () => unread.push(`skills/${name}/`));
     const main = found.get("SKILL.md");
-    if (main && (OURS.test(decode(main.bytes)) || ours.has(await realpath(join(claude, "skills", name, "SKILL.md"))))) continue;
-    const text = main && decodeExactly(main.bytes)?.replace(/^\uFEFF/, "");
+    if (main && decode(main.bytes).includes(ABOUT_MARK)) continue;
+    if (main && ours.has(await realpath(join(claude, "skills", name, "SKILL.md")))) {
+      unread.push(`skills/${name}/`); // it leads to Codex's copy, which may be the only one
+      continue;
+    }
+    const text = main && clean(main.bytes);
     if (typeof text !== "string") {
       missed(item, `skills/${name}/`, main ? NOT_TEXT : "It has no SKILL.md, so Claude Code doesn't use it either.");
       continue;
@@ -100,7 +118,11 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
     const { data, body } = splitFrontmatter(text);
     stage(item, `.claude/skills/${name}/SKILL.md`, `skills/${name}/SKILL.md`, joinFrontmatter({ ...data, name: String(data.name || name), description: String(data.description || firstWords(body) || name) }, body));
     // The other files need no converting, so they don't pass through it.
-    for (const [path, file] of found) if (path !== "SKILL.md") files.set(`skills/${name}/${path}`, file);
+    for (const [path, file] of found) {
+      if (path === "SKILL.md") continue;
+      const holdsOurs = decode(file.bytes).includes("<!-- hermitcrab:") && clean(file.bytes) !== null;
+      files.set(`skills/${name}/${path}`, holdsOurs ? { ...file, bytes: encode(clean(file.bytes) ?? "") } : file);
+    }
   }
 
   // Only the servers are taken from ~/.claude.json: that file also holds account details and history.

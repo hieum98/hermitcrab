@@ -49,7 +49,13 @@ export async function readTree(root: string, label: string, leftOut: LeftOut[], 
   const skip = (path: string, reason: string) => leftOut.push({ item: `${label}: ${path}`, reason });
 
   const walk = async (folder: string, parents: string[]): Promise<void> => {
-    for (const entry of (await readdir(folder, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const entries = await readdir(folder, { withFileTypes: true }).catch(() => null);
+    if (!entries) {
+      skip(relative(top, folder) || ".", "This folder couldn't be read.");
+      unread();
+      return;
+    }
+    for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const full = join(folder, entry.name);
       const path = relative(top, full).split(sep).join("/");
       if (SKIP.has(entry.name)) {
@@ -98,16 +104,55 @@ export function splitFrontmatter(text: string): { data: Record<string, unknown>;
     if (data === null || data === undefined) return { data: {}, body };
     if (typeof data === "object" && !Array.isArray(data)) return { data: data as Record<string, unknown>, body };
   } catch {
-    const pairs = head.split(/\r?\n/).filter((line) => line.trim()).map((line) => /^([A-Za-z][\w-]*):[ \t]*(.*)$/.exec(line));
-    if (pairs.every((pair) => pair !== null)) return { data: Object.fromEntries(pairs.map((pair) => [pair[1], pair[2]])), body };
+    const data = readLoosely(head);
+    if (data) return { data, body };
   }
   return { data: {}, body: text }; // no settings after all: the whole file is text
 }
 
+/** Reads `name: value` lines, and lines set in below a name, without YAML's rules about colons. Null when it's not that. */
+function readLoosely(head: string): Record<string, unknown> | null {
+  const data: Record<string, unknown> = {};
+  let last = "";
+  const plain = (value: string) => value.trim().replace(/^(["'])(.*)\1$/, "$2");
+  for (const line of head.split(/\r?\n/).filter((l) => l.trim())) {
+    const [, inset = "", item, name, value = ""] = /^(\s*)(?:(-)\s+.*|([A-Za-z][\w-]*):(?:[ \t]+(.*))?)$/.exec(line) ?? [];
+    if (item && last) {
+      const list = Array.isArray(data[last]) ? (data[last] as string[]) : [];
+      data[last] = [...list, plain(line.replace(/^\s*-\s+/, ""))];
+    } else if (name && !inset) data[(last = name)] = plain(value);
+    else if (name && last && (data[last] === "" || typeof data[last] === "object") && !Array.isArray(data[last])) data[last] = { ...(data[last] as object), [name]: plain(value) };
+    else if (inset && last && typeof data[last] === "string") data[last] = `${data[last] as string} ${line.trim()}`.trim();
+    else return null;
+  }
+  return data;
+}
+
 export const joinFrontmatter = (data: Record<string, unknown>, body: string): string => `---\n${stringify(data, { lineWidth: 0 })}---\n${body}`;
 
-/** Takes out every part that Hermitcrab wrote into a file, so that it's never collected as the user's own. */
-export const dropParts = (text: string): string => text.replace(/^<!-- hermitcrab:(\w+):start -->\r?\n[\s\S]*?^<!-- hermitcrab:\1:end [0-9a-f]* -->(?:\r?\n|$)/gm, "");
+/** Stands in every file of the skill about the user, so that nothing in it is ever collected as setup. */
+export const ABOUT_MARK = "<!-- hermitcrab:about-the-user -->";
+
+export interface WithoutOurs {
+  text: string;
+  /** The setup parts that were taken out. They can hold the only copy of what the user wrote. */
+  setup: string[];
+  /** True when a part about the user has lost its end mark, so nobody can tell where it stops. */
+  broken: boolean;
+}
+
+/** Takes out what Hermitcrab wrote into a file, so that it's never collected as the user's own. */
+export function withoutOurs(text: string): WithoutOurs {
+  if (text.includes(ABOUT_MARK)) return { text: "", setup: [], broken: false };
+  const setup: string[] = [];
+  let rest = text.replace(/^<!-- hermitcrab:(\w+):start -->\r?\n([\s\S]*?)^<!-- hermitcrab:\1:end [0-9a-f]* -->(?:\r?\n|$)/gm, (_, name: string, part: string) => {
+    if (name === "setup") setup.push(part);
+    return "";
+  });
+  const open = rest.search(/^<!-- hermitcrab:about:start -->\r?$/m);
+  if (open >= 0) rest = rest.slice(0, open);
+  return { text: rest, setup, broken: open >= 0 };
+}
 
 /** The first paragraph on one line, for a description nobody wrote. */
 export function firstWords(body: string): string {

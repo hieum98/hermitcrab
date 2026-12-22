@@ -51,6 +51,9 @@ export interface Matched {
   gone: Fact[];
 }
 
+/** What a fact says, with the heading that belongs to it. */
+const say = (fact: Pick<Fact, "text" | "under">) => (fact.under ? `${fact.under}: ${fact.text}` : fact.text);
+
 const fileOf = (ref: string) => ref.replace(/#[^#]*$/, "");
 
 /** Without better knowledge: the files that gave at least one fact. */
@@ -67,7 +70,7 @@ export function matchFacts(found: Found[], saved: Fact[], wasRead: (source: Sour
   const got: Matched = { hidden: [], same: [], updates: [], pairs: [], fresh: [], gone: [] };
   const seen = new Set<string>();
   const once = found.filter((item) => {
-    const key = `${item.scope}\n${tidy(item.text)}`;
+    const key = `${item.scope}\n${tidy(say(item))}`;
     return !seen.has(key) && seen.add(key);
   });
   const active = saved.filter((fact) => fact.status === "active");
@@ -77,9 +80,9 @@ export function matchFacts(found: Found[], saved: Fact[], wasRead: (source: Sour
   const settled = new Set<Fact>();
   const rest: Found[] = [];
   for (const item of once) {
-    const text = tidy(item.text);
-    const rejected = saved.find((fact) => fact.status === "rejected" && reaches(fact, item) && tidy(fact.text) === text);
-    const same = active.find((fact) => reaches(fact, item) && tidy(fact.text) === text);
+    const text = tidy(say(item));
+    const rejected = saved.find((fact) => fact.status === "rejected" && reaches(fact, item) && tidy(say(fact)) === text);
+    const same = active.find((fact) => reaches(fact, item) && tidy(say(fact)) === text);
     if (rejected) got.hidden.push(item);
     else if (same) {
       got.same.push({ fact: same, found: item });
@@ -90,7 +93,7 @@ export function matchFacts(found: Found[], saved: Fact[], wasRead: (source: Sour
   const open = active.filter((fact) => !settled.has(fact) && fact.sources.some(wasRead));
   const candidates = rest.flatMap((item) => open.map((fact) => {
     const place = fact.sources.find((s) => s.ai === item.source.ai && fileOf(s.ref) === fileOf(item.source.ref));
-    const share = place ? overlap(content(fact.text), content(item.text)) : 0;
+    const share = place ? overlap(content(say(fact)), content(say(item))) : 0;
     return { item, fact, fits: place !== undefined && (place.ref === item.source.ref || share >= MOVED), score: share + (place?.ref === item.source.ref ? 0.25 : 0) };
   })).filter((c) => c.fits).sort((a, b) => b.score - a.score);
   const updated = new Set<Found>();
@@ -104,7 +107,7 @@ export function matchFacts(found: Found[], saved: Fact[], wasRead: (source: Sour
   for (const item of rest.filter((r) => !updated.has(r))) {
     const near = active
       .filter((fact) => fact.kind === item.kind && reaches(fact, item))
-      .map((fact) => ({ fact, share: areClose(item.text, fact.text) }))
+      .map((fact) => ({ fact, share: areClose(say(item), say(fact)) }))
       .sort((a, b) => b.share - a.share)[0];
     if (near && near.share > 0) got.pairs.push({ fact: near.fact, found: item });
     else got.fresh.push(item);

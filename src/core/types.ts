@@ -59,6 +59,8 @@ export type Kind = z.infer<typeof Kind>;
 export const Fact = z.object({
   id: z.string(),
   text: z.string(),
+  /** The heading it stood under, which can turn its meaning around ("Never do these"). */
+  under: z.string().optional(),
   kind: Kind,
   /** "all", or "project:<name>". */
   scope: z.string(),
@@ -72,7 +74,7 @@ export const Fact = z.object({
 export type Fact = z.infer<typeof Fact>;
 
 /** A fact as it was just collected, before anyone decided about it. */
-export type Found = Pick<Fact, "text" | "kind" | "scope"> & { source: Source };
+export type Found = Pick<Fact, "text" | "under" | "kind" | "scope"> & { source: Source };
 
 /** The latest snapshots of each half. More than one means two computers saved at the same time. */
 export const Version = z.object({ general: z.array(z.string()), personal: z.array(z.string()) });

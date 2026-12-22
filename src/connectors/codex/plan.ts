@@ -35,10 +35,17 @@ export async function planCodex(setup: Setup, realHome: string, written: Written
   let block: string | undefined;
   if (facts) {
     // A skill of the user's own with this name, on either side, keeps it.
-    const isFree = (name: string) => !files.has(`${SKILLS}/${name}/SKILL.md`) && !theirs.some((skill) => skill.name === name && !written[`${SKILLS}/${name}/SKILL.md`]);
-    const name = ABOUT.find(isFree) ?? "about-the-user-hermitcrab";
-    const about = writeAbout(facts, name);
-    block = about.block;
+    const isFree = async (name: string) =>
+      !files.has(`${SKILLS}/${name}/SKILL.md`) &&
+      (Object.keys(written).some((path) => path.startsWith(`${SKILLS}/${name}/`)) || (!theirs.some((skill) => skill.name === name) && (await readdir(join(realHome, SKILLS, name)).catch(() => [])).length === 0));
+    let name = "about-the-user-hermitcrab";
+    for (const wish of [...ABOUT].reverse()) if (await isFree(wish)) name = wish;
+    const canBlock = await canWriteBlock(realHome);
+    const canSkill = !(await leadsToClaude(realHome, SKILLS));
+    const about = writeAbout(facts, canSkill ? name : null, canBlock);
+    if (canBlock) block = about.block;
+    else if (about.files.size > 0) leftOut.push({ item: `~/${AGENTS}`, reason: `Nothing about you could be added here, so all of it is in the ${name} skill. Codex may not open that by itself.` });
+    if (about.missing > 0) leftOut.push({ item: `${about.missing} ${about.missing === 1 ? "fact" : "facts"} about you`, reason: "The skill for them can't be written, because Codex's skills folder is a link to Claude Code's." });
     for (const [path, entry] of about.files) files.set(`${SKILLS}/${name}/${path}`, entry);
   } else unread.push(...ABOUT.map((name) => `skills/${name}/`));
   const changes = [
@@ -90,6 +97,13 @@ async function readShared(realHome: string, path: string, leftOut: LeftOut[]): P
   return { bytes, text };
 }
 
+/** Whether the part about the user in AGENTS.md can be written: not behind a link, not damaged, not edited by the user. */
+async function canWriteBlock(realHome: string): Promise<boolean> {
+  if (await leadsToClaude(realHome, AGENTS)) return false;
+  const text = decodeExactly((await readOrNull(join(realHome, AGENTS))) ?? new Uint8Array());
+  return text !== null && !findPart(text, "about").edited;
+}
+
 /** Whether a path, or the nearest folder above it that exists, really stands inside ~/.claude. */
 async function leadsToClaude(realHome: string, path: string): Promise<boolean> {
   const claude = await realpath(join(realHome, ".claude")).catch(() => null);
@@ -120,7 +134,8 @@ async function planInstructions(realHome: string, instructions: string, block: s
   if (findPart(after, "setup").part && unread.some((path) => path.startsWith("rules/"))) {
     leftOut.push({ item: `~/${AGENTS}`, reason: "Some of your instructions couldn't be read this time, so the ones in Codex stay as they are." });
   } else put("setup", withoutMarks(instructions).trim());
-  if (block !== undefined) put("about", block.trim());
+  // Without a new block, one that was edited or lost its end mark still has to be told.
+  if (block !== undefined || findPart(after, "about").edited) put("about", block?.trim() ?? "");
 
   const changes = sharedFile(AGENTS, before, after, "Your instructions and rules, and what's known about you. Your own text in this file stays.");
   if (after && decode((await readOrNull(join(realHome, ".codex/AGENTS.override.md"))) ?? new Uint8Array()).trim()) {

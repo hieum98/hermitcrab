@@ -7,7 +7,7 @@ const PREFIXES = [
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
 ];
 const NAME = "(?:[A-Za-z0-9_-]*(?:token|secret|passw(?:or)?d|credentials?|api[_-]?key|access[_-]?key|private[_-]?key)|(?:[A-Za-z0-9]+[_-])*(?:key|pwd|auth|authorization|bearer))";
-const VALUE = "[\"']?(?:bearer\\s+)?([^\\s\"'&,;]{8,})";
+const VALUE = "[\"']?(?:(?:bearer|basic)\\s+)?([^\\s\"'&,;]{8,})";
 /** `token = "abc123..."`, `?key=abc123...` */
 const NAMED = new RegExp(`(?<![A-Za-z0-9])${NAME}["']?\\s*[=:]\\s*${VALUE}`, "gi");
 /** `--api-key abc123...` too */
@@ -65,4 +65,18 @@ export function commandHoldsKey(words: string[]): boolean {
     for (const [, name = "", value = ""] of word.matchAll(/([A-Za-z][\w-]*)(?:=|:(?!\/))([^\s&;,"']+)/g)) if (isSecretName(name) && !isReference(value)) return true;
     return word.split(/[\s/?&=#:@"']+/).some(isOpaque);
   });
+}
+
+const SAID = new RegExp(`(?<![A-Za-z0-9])${NAME}["'\`]?\\s*(:|=|\\bis\\b|\\s)\\s*["'\`]?(?:(?:bearer|basic)\\s+)?([^\\s"'\`,;]{8,})(.*)`, "gi");
+
+/** For notes in plain words, like "the password is ...". Here a wrong alarm costs little: the user can add the note by hand. */
+export function noteHoldsKey(text: string): boolean {
+  if (holdsKey(text)) return true;
+  for (const [, link = "", value = "", rest = ""] of text.matchAll(SAID)) {
+    if (isReference(value)) continue;
+    const mixed = /[0-9]/.test(value) && /[A-Za-z]/.test(value);
+    // "password: correcthorsebattery" with nothing after it. "Token: refreshed every night" goes on.
+    if (mixed || (/[:=]/.test(link) && !/\w/.test(rest))) return true;
+  }
+  return false;
 }
