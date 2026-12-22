@@ -1,6 +1,6 @@
 # Spec: ChatGPT chats to Claude
 
-Source: Hieu, 2026-12-22: "Build the feature that sync the chat." Blueprint tasks 23 to 25. Reads as chat apps, ChatGPT to Claude first: question 1 asks whether that's right.
+Source: Hieu, 2026-12-22: "Build the feature that sync the chat." Blueprint tasks 23 to 25. Read as chat apps, ChatGPT to Claude first. Hieu was told so the same day and invited to correct it.
 
 ## Assumptions
 - A1. The user downloads the export themselves. OpenAI says it can take up to 7 days.
@@ -44,8 +44,8 @@ What ChatGPT learned about a person over the years works in Claude, after one re
 Claude to ChatGPT, Gemini, pictures and voice in chats, ChatGPT's projects and custom GPTs, working the websites by program, GitHub and Drive.
 
 ## Clarifications
-Open: question 1 in the message of 2026-12-22.
-
 Decided by the agent, open to Hieu's veto:
+- Chats become facts. Whole chats come along only when picked, as files.
+- Old Claude Code conversations into Codex are left out: Codex's own import brings the last 30 days, and session-migrate does the rest.
 - The AI that will get the facts does the reading: Claude Code for Claude, Codex if Claude Code isn't there.
 - Newest chats first, 200 chats in a run, and it says how many are left.

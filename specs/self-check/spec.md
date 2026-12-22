@@ -49,9 +49,8 @@ After a sync the user knows that everything arrived, and which lines don't fit C
 Starting servers to see if they work; checking project folders; changing Claude Code's files; fixing without asking.
 
 ## Clarifications
-Open: question 2 in the message of 2026-12-22.
-
 Decided by the agent, open to Hieu's veto:
+- Codex's own cheaper model is offered first, and Sonnet through Claude Code second. The first needs no second sign-in and no network access.
 - Both checks run by themselves after `port` and `pull`. `--no-ai` skips Codex's own reading, which uses one run of the user's Codex plan.
 - Hermitcrab starts the check. A skill for asking inside a Codex chat can come later.
 - Fixes are kept in the store, so a second computer gets them too.
