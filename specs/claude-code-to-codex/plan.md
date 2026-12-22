@@ -1,0 +1,33 @@
+<!-- from: spec.md@48bcc815 core.md@e66a76f8 brief.md@a3397d45 -->
+# Plan: Claude Code to Codex
+
+Exact versions: rulesync 53.1.0, zod 4.6.7, commander 15.1.0, fflate 0.8.4, smol-toml 1.9.1, yaml 2.9.1. For development: typescript 7.1.2, vitest 5.1.2, fast-check 5.0.1 (fixed seeds), tsdown 0.23.11, @openai/codex 0.179.0 (tests only).
+
+## Core map
+| Step of the sketch | File | Function | Fixed in |
+|---|---|---|---|
+| Throwaway copy | `bridge/temp-home.ts` | `withTempHome(fn)` | M1 |
+| rulesync in its own process | `bridge/rulesync.ts`, `worker.ts` | `runRulesync(home, job)` | M1 |
+| Names for keys, pull in @files, setup out | `connectors/claude-code/` | `collectClaudeCode(home): Setup` | M1 |
+| Memory to facts | `connectors/claude-code/memory.ts` | `collectMemory(home): { facts, leftOut }` | M3 |
+| Compare with last agreed | `core/match.ts`, `core/merge.ts` | `matchFacts`, `mergeSetup` | M2 |
+| Local store | `stores/local.ts` | `Store.read`, `Store.write` | M2 |
+| Fit for Codex, clashes, plan | `connectors/codex/plan.ts` | `planCodex(setup, home, written, facts?): Plan` | M1, facts in M3 |
+| Block and about-me | `connectors/codex/about.ts` | `aboutBlock`, `aboutSkill` | M3 |
+| Back up, write, undo | `apply/` | `applyPlan`, `undoLast` | M2 |
+| Commands | `cli/` | `push`, `pull`, `port`, `status`, `undo` | M4 |
+
+`guard/keys.ts` finds text that looks like a key (M1). `machine/` holds folders, settings, state, lock (M2).
+
+## Shapes (`core/types.ts`)
+- `Setup { files: Map<path, { bytes, executable }>, keys: { name, usedBy }[], leftOut: { item, reason }[] }`, in rulesync's layout. M1.
+- `Change { path, action, before, after, executable, why, runs }`, `Plan { target, changes, leftOut }`. M1.
+- `Written`: path -> hash of what Hermitcrab last wrote. M1.
+- `Fact`: the design's record. M2.
+
+## Invariants
+- Only `apply/` writes to an AI's files. Connectors read, and write only inside `withTempHome`.
+- In a file shared with the user, Hermitcrab owns only a marked section. Its end mark carries a hash of the section, so an edit by the user is noticed and kept.
+- Key values are replaced before rulesync starts, and appear in no result, warning or error.
+- Paths in a plan are relative to the home folder and stay inside it.
+- Lists are sorted, so the same input gives the same bytes.

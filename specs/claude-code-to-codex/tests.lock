@@ -1,0 +1,16 @@
+# from: spec.md@48bcc815 core.md@e66a76f8 brief.md@a3397d45
+422e700cf3f987412c406242d61d59b6c2edd2958d84c440beb016a8b38818e1  test/claude-code-to-codex/chatgpt-foxpack.test.ts
+f80890138fc8f5446cf47e29675d65c989675498ea7d8dfd410b3ac528b003a6  test/claude-code-to-codex/chatgpt.test.ts
+714c9570185699d4db3fd1373ebc940ddfe9588348ce0cab920aed9dfe627a4a  test/claude-code-to-codex/codex-plan.test.ts
+1aa040b4bc4f9e1260f7bc2839dae64bec260abacbfa73b0a3dd6c46770adebc  test/claude-code-to-codex/collect.test.ts
+e8ff0087b899dd921673c3a9cb93ebb18cfd153927233d07c983bd8bc6168338  test/claude-code-to-codex/fixtures/chatgpt-conversations.json
+19554d8c14d6d859c10c7245a2bb250497d12155be6f8adfae5f8380484e31f1  test/claude-code-to-codex/homes.ts
+c9b74b76add538548c34f8a27eda6493ce3f1a8cf954d8a593e05286b10cc9e7  test/claude-code-to-codex/imports.test.ts
+b91af307dc552c487cb7fddf30f39021e6adaea17fb99b23d4d8334c49e68a6b  test/claude-code-to-codex/isolation.test.ts
+ecc58b7f565dce4238c27c035ef181d858012a3d8e0bd57799a3dac151ab7319  test/claude-code-to-codex/keys.test.ts
+2ec03d2a8758069f85ce4717bc294e7434cd41812c4bf304c12647d5b1693e30  test/claude-code-to-codex/losses.test.ts
+14acfa41537ebe0f317365c294c6ce4fb38eb78d57a395e1ba03949bdce906ad  test/claude-code-to-codex/package.test.ts
+1761c92c7c2c537c66b55ec127c940727190aab0a4538b93cfcf54e4962be060  test/claude-code-to-codex/real-codex.test.ts
+b3d9a802c9d06315e02b3b5c2e4d5a24f5f06e99b9c4318f2d41df79b4bb2646  test/claude-code-to-codex/real-codex.ts
+288e125d4ab1addc5a900180ff21bac974441bdd1ffbe7a99ce8323a4108da02  test/claude-code-to-codex/repeat.test.ts
+84e1e9ece0ec74655426bc79793bb543102e78b89311de33f10888faf78e617b  test/claude-code-to-codex/servers.test.ts
