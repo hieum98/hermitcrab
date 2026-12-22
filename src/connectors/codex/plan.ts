@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { parse, stringify } from "smol-toml";
 import { withTempHome } from "../../bridge/temp-home.ts";
 import { runRulesync } from "../../bridge/rulesync.ts";
-import type { Change, LeftOut, Plan, Setup, SetupEntry, Written } from "../../core/types.ts";
+import type { Change, Fact, LeftOut, Plan, Setup, SetupEntry, Written } from "../../core/types.ts";
 import { decode, decodeExactly, encode, readOrNull, sha256, splitFrontmatter, writeTree } from "../files.ts";
 import { fitForCodex } from "./fit.ts";
 import { findPart, findServers, putPart, putServers, withoutMarks } from "./sections.ts";
@@ -16,7 +16,7 @@ const SKILLS = ".agents/skills";
 const SUBAGENTS = ".codex/agents";
 
 /** Works out what would change in Codex's files. Writes nothing outside a temporary folder. */
-export async function planCodex(setup: Setup, realHome: string, written: Written = {}): Promise<Plan> {
+export async function planCodex(setup: Setup, realHome: string, written: Written = {}, _facts?: Fact[]): Promise<Plan> {
   const fitted = fitForCodex(setup);
   const { servers, leftOut: lostServers } = serversForCodex(setup);
   const leftOut = [...setup.leftOut, ...fitted.leftOut, ...lostServers];

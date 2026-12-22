@@ -16,4 +16,9 @@
 - [x] T10. Tidying, matching facts, merging setups. (R18, R19) cea9ff60f3a3a878bd83b222e5f958222003dc17
 - [x] T11. Local store. (R20) e9fa47aac42f68f538e72bc130a5e383d5808a21
 - [x] T12. Apply, undo, putting back a cut-off run. (R21, R22) fb84321763a59f56e56f7119eba0457b24d87520
-- [ ] T13. Fix the reviewer's flags G1 to G15, tests first.
+- [x] T13. Fix the reviewer's flags G1 to G15, tests first. 80a783685ddac96904124e77cda150ae0b2466de
+
+## Milestone 3
+- [ ] T14. Tests for R23 to R26; see them fail; lock.
+- [ ] T15. Collect memory as facts; skip what Hermitcrab wrote. (R23, R26)
+- [ ] T16. The block, the about-me skill, the length warning. (R24, R25)

@@ -16,3 +16,16 @@
 | R15 | `real-codex` (2), against Codex 0.179.0 | pass |
 
 Converge: every step of the core map for milestone 1 exists. One departure, logged: servers are written by hand.
+
+Review tests: `review-1` (42), across R1 to R13.
+
+## Milestone 2
+| R | Tests | Result |
+|---|---|---|
+| R16 | `machine` (5), `store` (1), `review-2` (1) | pass |
+| R17 | `machine` (5), `review-2` (2, with six processes) | pass |
+| R18 | `match` (15), `review-2` (2) | pass |
+| R19 | `merge` (16) | pass |
+| R20 | `store` (15), `review-2` (5) | pass |
+| R21 | `apply` (9), `review-2` (2) | pass |
+| R22 | `apply` (6), `review-2` (4) | pass |

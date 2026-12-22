@@ -33,3 +33,12 @@ Verdict on each: fixed as task T7, tests first, except the last part of F15: the
 ## Fresh review of milestone 2: 15 flags
 G1 fact edits lost when two computers save. G2 a personal fact can return to the general half. G3 undo stuck by a missing folder or damaged backup. G4 the spec's own "I prefer tabs" example not matched. G5 more unreadable files planned as removals. G6 losing the right to run never applied. G7 a damaged content file kept on a new save. G8 small damage in a snapshot unnoticed. G9 the lock can be held twice. G10 an edit during writing lost. G11 a link to a missing file replaced. G12 "gone" facts wrong both ways. G13 three latest snapshots joined on the wrong base. G14 an empty plan counts as a run. G15 four more key shapes.
 Verdict: all fixed as task T13, tests first. The reviewer also reported that `npx` made npm check its own version online once; nothing of the project was sent.
+- M2. T13 done: 24 tests added. Decided along the way: a short text with one word swapped ("Works at A", "Works at B") is shown as a pair, because R18 says both should show. A backup that's damaged is skipped and named, so the rest can still be undone.
+- M2. The reviewer's G9 note stands in part: a dead run's process number can be reused by another program. The message now names the lock file to delete.
+
+## Milestone 3
+- Decided: Claude Code's own notes often have a **Why:** and a **How to apply:** paragraph after the first one. A paragraph that starts with such a bold label stays with the one before it, so the reason isn't cut from the rule.
+- Decided: headings in memory files aren't facts and aren't kept.
+- Decided: in the block, only instructions and preferences that hold for every project. Everything else goes in the skill.
+- Decided: if the user has their own skill called about-me, Hermitcrab's is called about-the-user.
+- M3. One new test passes against the stubs: "a short file is not reported" (R25). It is the other half of the test above it, which failed.

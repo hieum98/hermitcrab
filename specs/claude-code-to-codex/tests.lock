@@ -1,4 +1,5 @@
 # from: spec.md@48bcc815 core.md@e66a76f8 brief.md@a3397d45
+3b3ee79ccb2dcae16f290a4815917d9ea705fb9761492c7c0af47a64ae1d0a4d  test/claude-code-to-codex/about.test.ts
 5b547faa4fa7b6a30898fa2065e0382d46033f14124d0e32d325cb4c17c7d296  test/claude-code-to-codex/apply.test.ts
 422e700cf3f987412c406242d61d59b6c2edd2958d84c440beb016a8b38818e1  test/claude-code-to-codex/chatgpt-foxpack.test.ts
 f80890138fc8f5446cf47e29675d65c989675498ea7d8dfd410b3ac528b003a6  test/claude-code-to-codex/chatgpt.test.ts
@@ -14,6 +15,7 @@ ecc58b7f565dce4238c27c035ef181d858012a3d8e0bd57799a3dac151ab7319  test/claude-co
 17905b71944a096908c0c380b3d752df2bcbb88827db5afaeb4d096408f7b55c  test/claude-code-to-codex/losses.test.ts
 34943932544d6c7e100fce54f8fea6784ab7c9107963fb0034cab329f27fbbfd  test/claude-code-to-codex/machine.test.ts
 39a439c5efaf075d08137702c84f63fbcaa8c2c1c2beb142bad863f7e043866d  test/claude-code-to-codex/match.test.ts
+750dcd95e191e60c68609b643f85968445123d1c17b3e5f665c5d4b0a6fbba48  test/claude-code-to-codex/memory.test.ts
 60dfe33b0c2cd6524139fd7755a44f71866c69a4850bbe322c9357ecdd317f3a  test/claude-code-to-codex/merge.test.ts
 e8bbef74bae0d78646c13164ee8a19486b3b6c6fbb37100186e835f68665411a  test/claude-code-to-codex/package.test.ts
 1761c92c7c2c537c66b55ec127c940727190aab0a4538b93cfcf54e4962be060  test/claude-code-to-codex/real-codex.test.ts

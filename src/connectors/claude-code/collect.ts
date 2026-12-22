@@ -2,7 +2,7 @@ import { lstat, mkdir, readdir, realpath, stat, writeFile } from "node:fs/promis
 import { join } from "node:path";
 import { withTempHome } from "../../bridge/temp-home.ts";
 import { runRulesync } from "../../bridge/rulesync.ts";
-import type { Setup, SetupEntry } from "../../core/types.ts";
+import type { Setup, SetupEntry, Written } from "../../core/types.ts";
 import { decode, decodeExactly, encode, firstWords, joinFrontmatter, readOrNull, readTree, splitFrontmatter, writeTree } from "../files.ts";
 import { inlineImports } from "./imports.ts";
 import { nameKeys } from "./mcp-keys.ts";
@@ -10,7 +10,7 @@ import { nameKeys } from "./mcp-keys.ts";
 const NOT_TEXT = "It couldn't be read as text, so nothing about it was changed.";
 
 /** Reads a Claude Code setup into one tree, in rulesync's layout. Changes nothing. */
-export async function collectClaudeCode(realHome: string): Promise<Setup> {
+export async function collectClaudeCode(realHome: string, _written: Written = {}): Promise<Setup> {
   const claude = join(realHome, ".claude");
   const setup: Setup = { files: new Map(), keys: [], leftOut: [] };
   const { files, leftOut } = setup;
