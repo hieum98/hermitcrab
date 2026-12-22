@@ -9,3 +9,5 @@
 - M1. Decided: a link inside a skill that leads out of that skill is not followed, because it could pull a private file into the store. The skill's own folder may be a link.
 - M1. Decided: `@openai/codex` is a development dependency, so the real program checks every plan. It never signs in and never calls a model.
 - M1. Decided: the end mark of a section carries a hash of the section. If the user edits Hermitcrab's part, their edit stays and is reported.
+- M1. Found: one rule with a broken header makes rulesync drop every rule, with only a console line. Fixed by rewriting each header before rulesync sees it, and by checking that every file staged comes back. Tests added first.
+- M1. T1 to T3 share one snapshot: the reader was built in one piece.

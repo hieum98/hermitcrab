@@ -2,9 +2,9 @@
 # Tasks
 
 ## Milestone 1
-- [ ] T1. Package, stubs, all tests for R1 to R15; see them fail; lock.
-- [ ] T2. Temporary home, worker, bridge, collecting a home. (R1, R2, R3)
-- [ ] T3. Key names and `@path` files. (R4, R5)
+- [x] T1. Package, stubs, all tests for R1 to R15; see them fail; lock. c1f5c31f7c0606d80b9a490b4d2b926ab624785d
+- [x] T2. Temporary home, worker, bridge, collecting a home. (R1, R2, R3) c1f5c31f7c0606d80b9a490b4d2b926ab624785d
+- [x] T3. Key names and `@path` files. (R4, R5) c1f5c31f7c0606d80b9a490b4d2b926ab624785d
 - [ ] T4. Plan for Codex: marked sections, clashes, servers, commands, losses. (R6 to R12, R15)
 - [ ] T5. ChatGPT export, copied from foxpack with its notice. (R13)
 - [ ] T6. Command line, packed package, CI file. (R14)
