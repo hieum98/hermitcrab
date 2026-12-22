@@ -51,6 +51,6 @@ Review tests: `review-3` (33), across R19, R20, R23, R24, R26 and R32.
 | R32 | `cli-keys` (5, one with 20 planted keys in 4 random sets), `cli-more` (2) | pass |
 | R33 | `cli-cut-off` (2, one stops the run at every write) | pass |
 
-Review tests: `review-4` (62) and `cli-cut-off-more` (2), across R18, R24, R26 to R33 and D7.
+Review tests: `review-4` (62) and `cli-cut-off-more` (2), across R18, R24, R26 to R33 and D7; `review-5` (26), with one that makes random edits over many runs.
 
-All tests: 379 pass. Lines covered: 96.8%. `terminal.ts` and `main.ts` run as a separate program in the tests, so the count doesn't see them.
+All tests: 469 pass. Lines covered: 96.8%. `terminal.ts` and `main.ts` run as a separate program in the tests, so the count doesn't see them.

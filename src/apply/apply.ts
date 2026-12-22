@@ -227,7 +227,7 @@ export async function undoLast(places: Places): Promise<{ restored: string[]; sk
   return last ? putBack(last.folder, last.manifest, places.machine, "undone") : null;
 }
 
-/** Puts back what a cut-off run wrote, and finishes a cut-off undo. `skipped`: files that someone changed since. */
+/** Puts back what a cut-off run wrote, and finishes an undo that was cut off. `skipped`: files that someone changed since. */
 export async function putBackCutOff(places: Places): Promise<{ restored: string[]; skipped: string[] }> {
   const all = { restored: [] as string[], skipped: [] as string[] };
   for (const run of (await cutOff(places)).reverse()) {

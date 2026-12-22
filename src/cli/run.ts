@@ -46,7 +46,7 @@ export async function run(args: string[], world: World): Promise<number> {
   const terminal: Terminal = {
     interactive: world.terminal.interactive,
     say: (text) => world.terminal.say(safe(text)),
-    ask: (question, choices) => world.terminal.ask(safe(question), choices),
+    ask: (question, choices) => world.terminal.ask(safe(question), choices.map((c) => ({ ...c, label: safe(c.label) }))),
   };
   let code = DONE;
   const act = (name: string, does: string, fn: (job: Job) => Promise<number>, options: Option[] = [], canWrite = true) => {
@@ -59,8 +59,9 @@ export async function run(args: string[], world: World): Promise<number> {
       const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), dry };
       checkFolders(world);
       code = dry ? await look(job, fn) : await withLock(machine, async () => {
-        await finishCutOff(job);
-        return fn(job);
+        const finished = await finishCutOff(job);
+        // The user wanted that run undone, and now it is. Going on would undo the one before it too.
+        return finished && name === "undo" ? DONE : fn(job);
       });
     });
     return command;
@@ -134,11 +135,12 @@ const isEmpty = ({ setup, facts, version }: Contents) => setup.size === 0 && fac
 
 const names = (files: string[]) => files.map((path) => `~/${oneLine(path)}`).join(", ");
 
-async function finishCutOff(job: Job): Promise<void> {
-  if (!(await wasCutOff(job))) return;
+async function finishCutOff(job: Job): Promise<boolean> {
+  if (!(await wasCutOff(job))) return false;
   const { restored, skipped } = await putBackCutOff(job);
   job.terminal.say(`An earlier run was cut off. Hermitcrab put back what it had written so far${restored.length > 0 ? `: ${names(restored)}` : ""}.`);
   if (skipped.length > 0) job.terminal.say(`These changed since, so they were left as they are now. They may still hold what that run wrote: ${names(skipped)}.`);
+  return true;
 }
 
 /** This version only knows the usual folders. Reading others by mistake would look as if everything was removed. */

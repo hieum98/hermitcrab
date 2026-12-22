@@ -2,6 +2,7 @@ import { chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { say, tidy } from "../core/match.ts";
 import { mergeSetup, sameEntry } from "../core/merge.ts";
+import { joinServers, splitServers } from "../core/servers.ts";
 import type { Contents, Fact, KeyRef, Store, Version } from "../core/types.ts";
 import { combineText } from "../machine/combine.ts";
 import { SnapshotFolder, type Half } from "./snapshots.ts";
@@ -65,14 +66,15 @@ async function joined(folder: SnapshotFolder, ids: string[]): Promise<Joined | n
   for (const id of [...ids].sort()) {
     const half = await folder.read(id);
     if (!half) return null;
-    nodes.push({ half, history: await folder.history(id), last: id });
+    nodes.push({ half: ids.length > 1 ? { ...half, files: splitServers(half.files) } : half, history: await folder.history(id), last: id });
   }
   while (nodes.length > 1) {
     // The two that parted most recently go first, so that each pair is compared with its own nearest parent.
     const pairs = nodes.flatMap((a, i) => nodes.slice(i + 1).map((b) => ({ a, b, parent: [...a.history].filter((id) => b.history.has(id)).sort().at(-1) ?? "" })));
     const { a, b, parent } = pairs.sort((x, y) => (x.parent > y.parent ? -1 : 1))[0] as (typeof pairs)[0];
     const [older, newer] = a.last < b.last ? [a, b] : [b, a];
-    const base = parent ? await folder.read(parent) : null;
+    const from = parent ? await folder.read(parent) : null;
+    const base = from && { ...from, files: splitServers(from.files) };
     const files = new Map(newer.half.files);
     for (const item of await mergeSetup(base?.files ?? null, older.half.files, newer.half.files, combineText)) {
       // Nobody is there to ask yet. "Removed on one side, untouched on the other" needs no question here.
@@ -87,7 +89,8 @@ async function joined(folder: SnapshotFolder, ids: string[]): Promise<Joined | n
     const half = { files: new Map([...files].sort(([x], [y]) => (x < y ? -1 : 1))), keys: joinKeys(older.half.keys, newer.half.keys), facts: facts.facts };
     nodes = [...nodes.filter((node) => node !== a && node !== b), { half, history: new Set([...a.history, ...b.history]), last: newer.last }];
   }
-  return { half: nodes[0]?.half ?? { files: new Map(), keys: [], facts: [] }, clashes, factClashes };
+  const half = nodes[0]?.half ?? { files: new Map(), keys: [], facts: [] };
+  return { half: ids.length > 1 ? { ...half, files: new Map([...joinServers(half.files)].sort(([x], [y]) => (x < y ? -1 : 1))) } : half, clashes, factClashes };
 }
 
 const joinKeys = (a: KeyRef[], b: KeyRef[]): KeyRef[] => [...new Map([...a, ...b].map((key) => [`${key.name}\n${key.usedBy}`, key])).values()].sort((x, y) => (`${x.name} ${x.usedBy}` < `${y.name} ${y.usedBy}` ? -1 : 1));

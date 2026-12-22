@@ -18,7 +18,8 @@ const Snapshot = z.object({
 });
 type Snapshot = z.infer<typeof Snapshot>;
 
-const sumOf = ({ format, parents, time, files, keys, facts }: Omit<Snapshot, "sum">) => hash(new TextEncoder().encode(JSON.stringify([format, parents, time, files, keys, facts])));
+// Parsed first, so that the order of a record's fields makes no difference.
+const sumOf = ({ format, parents, time, files, keys, facts }: Omit<Snapshot, "sum">) => hash(new TextEncoder().encode(JSON.stringify([format, parents, time, files, keys.map((key) => KeyRef.parse(key)), facts.map((fact) => Fact.parse(fact))])));
 const damaged = (path: string) => new UserError("damaged", `${path} is damaged or missing, so Hermitcrab stopped. Nothing was changed. Put back a good copy of the store's folder.`);
 
 /** What one half of a store holds. */

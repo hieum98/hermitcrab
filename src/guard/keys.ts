@@ -6,22 +6,22 @@ const PREFIXES = [
   /\bAIza[A-Za-z0-9_-]{30,}/, /\bhf_[A-Za-z0-9]{20,}/, /\bnpm_[A-Za-z0-9]{30,}/, /\bya29\.[A-Za-z0-9_-]{20,}/,
   /\bwhsec_[A-Za-z0-9+/=]{20,}/, /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}/, /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/, /\bdop_v1_[a-f0-9]{40,}/, /\bshp(?:at|ss|ca|pa)_[a-fA-F0-9]{24,}/,
   /\bxapp-[A-Za-z0-9-]{16,}/, /\bAGE-SECRET-KEY-[A-Z0-9]{20,}/, /\bhttps:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/]{20,}/, /\bhttps:\/\/discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]{20,}/,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----/,
 ];
 /** Names whose value is always meant to stay secret. */
-const PASS = "[A-Za-z0-9_-]*(?:passw(?:or)?d|passphrase)|(?:[A-Za-z0-9]+[_-])*pwd|(?:[A-Za-z0-9]+[_-])+pat";
-const NAME = `(?:[A-Za-z0-9_-]*(?:token|secret|credentials?|api[ _-]?key|access[ _-]?key|private[ _-]?key)|${PASS}|(?:[A-Za-z0-9]+[_-])*(?:key|auth|authorization|bearer))`;
+const PASS = "[A-Za-z0-9_-]*(?:passw(?:or)?d|passphrase)|(?:[A-Za-z0-9]+[_-])*(?:pwd|pass|pw)|(?:[A-Za-z0-9]+[_-])+pat";
+const NAME = `(?:[A-Za-z0-9_-]*(?:token|secret|credentials?|api[ _-]?key|access[ _-]?key|private[ _-]?key|secret[ _-]?key[ _-]?base)|${PASS}|(?:[A-Za-z0-9]+[_-])*(?:key|auth|authorization|bearer))`;
 const VALUE = "[\"']?(?:(?:bearer|basic)\\s+)?([^\\s\"'&,;]{8,})";
 /** `--api-key abc123...`, `token = abc123...`. For settings. */
 const NAMED_LOOSELY = new RegExp(`(?<![A-Za-z0-9])${NAME}["']?(?:\\s*[=:]\\s*|\\s+)${VALUE}`, "gi");
 /** For text: `token = "abc123..."`, `password for staging: abc123...`, `the password is abc123...`, `?key=abc123...` */
-const NAMED = new RegExp(`(?<![A-Za-z0-9])(?<name>${NAME})["']?(?:\\s+(?:for|of|to|on|in|at)(?:\\s+[\\w.-]+){1,3}?)?\\s*(?<link>=>|:=|[:=]|\\bis\\b(?:\\s*:)?|\\s)\\s*["']?(?:(?:bearer|basic)\\s+)?(?<value>[^\\s"'&,;]{8,})(?<rest>.*)`, "gi");
+const NAMED = new RegExp(`(?<![A-Za-z0-9])(?<name>${NAME})["']?(?:\\s+(?:for|of|to|on|in|at)(?:\\s+[\\w.-]+){1,3}?)?\\s*(?<link>=>|:=|[:=>]|\\bis\\b(?:\\s*:)?|\\s)\\s*["']?(?:(?:bearer|basic)\\s+)?(?<value>[^\\s"'&,;]{8,})(?<rest>.*)`, "gi");
 const IS_PASS = new RegExp(`^(?:${PASS})$`, "i");
 const LOGIN_IN_URL = /\b[a-z][a-z0-9+.-]*:\/\/([^\s/:@]*):([^\s/@]+)@([^\s/:?#]*)/i;
 const LONG = /[A-Za-z0-9+/_=-]{24,}/g;
 /** Passwords on a command line. */
 const COMMANDS = [
-  /\b(?:curl|wget|http|https)\b.*\s(?:-u|--user)[ =]?["']?[^\s:"']+:([^\s"']{6,})/, /\bsshpass\s+-p\s*["']?([^\s"']{6,})/, /\b(?:mysql|mysqldump|mysqladmin|mariadb)\b.*\s-p([^\s"']{6,})/,
+  /\b(?:curl|wget|http|https)\b.*\s(?:-u|--user)[ =]?["']?[^\s:"']+:([^\s"']{6,})/, /\bsshpass\s+-p\s*["']?([^\s"']{6,})/, /\bdocker\s+login\b.*\s-p[ =]?["']?([^\s"']{6,})/, /\b(?:mysql|mysqldump|mysqladmin|mariadb)\b.*\s-p([^\s"']{6,})/,
   /\s--(?:password|passwd|pass|token|secret|api-key|access-key)[ =]["']?([^\s"'-][^\s"']{7,})/,
 ];
 
@@ -31,7 +31,7 @@ const isStandIn = (text: string) => isReference(text) || /^(?:your|my|some)[-_]|
 /** Several ordinary pieces, like "v1-deps-linux", "oauth2-proxy" or "response2.data". */
 function isWordy(text: string): boolean {
   const pieces = text.replace(/[.!?)\]}]+$/, "").split(/[-_./+@:,()[\]{}\\]+/).filter(Boolean);
-  return pieces.length > 1 && pieces.every((piece) => /^(?:[A-Za-z]+\d{0,3}|v?\d+|\d+[A-Za-z]{1,3})$/.test(piece));
+  return pieces.length > 1 && pieces.every((piece) => /^(?:[A-Za-z]+\d{0,5}|v?\d+|\d+[A-Za-z]{1,3})$/.test(piece));
 }
 
 const kind = (c: string) => (/[0-9]/.test(c) ? 0 : /[a-z]/.test(c) ? 1 : 2);
@@ -75,7 +75,7 @@ function keysIn(raw: string, note = false): string[] {
     const isPass = IS_PASS.test(name);
     const mixed = /[0-9]/.test(value) && /[A-Za-z]/.test(value);
     const alone = !/\w/.test(rest);
-    if (isStandIn(value) || /x{12,}$/i.test(value) || (isWordy(value) && !(isPass && mixed && /^[:=]/.test(link)))) continue;
+    if (isStandIn(value) || /x{12,}$/i.test(value) || (isWordy(value) && !(isPass && mixed && /^[:=]/.test(link))) || /^(?:~|\.{1,2})?\/|^\d{4}-\d\d-\d\d/.test(value)) continue;
     // Next to a bare name, only a note is suspect. "The key python3" is ordinary in a file.
     if (/^\s*$/.test(link) && !(note && mixed)) continue;
     if (mixed || (/[:=]/.test(link) && alone && (note || (isPass && value.length >= 14) || (/^\s*(?:export\s+|set\s+)?[A-Z][A-Z0-9_]*\s*=/.test(line) && value.length >= 12 && !/^\d+$/.test(value))))) found.push(value);
@@ -91,7 +91,8 @@ function keysIn(raw: string, note = false): string[] {
 
 /** `password:` with its value on the next line. */
 function isValueBelow(lines: string[], n: number): boolean {
-  const name = /^\W*([A-Za-z][\w -]*?)\W*[:=]\W*$/.exec(lines[n] ?? "")?.[1] ?? "";
+  const above = (lines[n] ?? "").trim();
+  const name = above.length > 80 ? "" : (/^\W*([A-Za-z][\w -]*?)\W*[:=]\W*$/.exec(above)?.[1] ?? "");
   const value = (lines[n + 1] ?? "").trim().replace(/^[`"'*]+|[`"'*]+$/g, "");
   return IS_PASS.test(name) && /^\S{8,}$/.test(value) && /[0-9]/.test(value) && /[A-Za-z]/.test(value) && !isStandIn(value);
 }

@@ -1,4 +1,6 @@
-import type { Files } from "../core/merge.ts";
+import type { SetupEntry } from "./types.ts";
+
+type Files = Map<string, SetupEntry>;
 
 // All servers stand in one file. For comparing, each one counts by itself, as if it had a file of its own.
 
@@ -38,7 +40,7 @@ export function joinServers(files: Files): Files {
 
 export const isServer = (path: string): boolean => path.startsWith(FOLDER);
 
-/** Two edits of one server can be combined line by line into something that's no longer JSON. */
+/** Two edits of one server, combined line by line, can be something that's no longer JSON. */
 export function isWhole(bytes: Uint8Array): boolean {
   try {
     JSON.parse(new TextDecoder().decode(bytes));

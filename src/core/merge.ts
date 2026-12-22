@@ -1,3 +1,4 @@
+import { isServer, isWhole } from "./servers.ts";
 import type { SetupEntry } from "./types.ts";
 
 export type Files = Map<string, SetupEntry>;
@@ -41,7 +42,7 @@ export async function mergeSetup(last: Files | null, here: Files, store: Files, 
     else if (sameEntry(l, s)) add("changed", h);
     else {
       const bytes = s ? await combine(l.bytes, h.bytes, s.bytes) : null;
-      if (s && bytes) add("combined", { bytes, executable: l.executable === h.executable ? s.executable : h.executable });
+      if (s && bytes && (!isServer(path) || isWhole(bytes))) add("combined", { bytes, executable: l.executable === h.executable ? s.executable : h.executable });
       else add("clash", s, true);
     }
   }

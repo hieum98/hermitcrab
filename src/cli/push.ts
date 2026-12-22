@@ -4,6 +4,8 @@ import { collectClaudeCode } from "../connectors/claude-code/collect.ts";
 import { collectMemory, type Memory } from "../connectors/claude-code/memory.ts";
 import { readWritten } from "../apply/apply.ts";
 import { say as factText } from "../core/match.ts";
+import { sameEntry } from "../core/merge.ts";
+import { joinServers, splitServers } from "../core/servers.ts";
 import { UserError, type Contents, type Fact, type Setup, type Store } from "../core/types.ts";
 import { holdsKnownKey, lineWithKey, NOT_A_KEY, noteHoldsKey, textToScan } from "../guard/keys.ts";
 import { readState, writeState } from "../machine/state.ts";
@@ -40,7 +42,8 @@ export async function push(job: Job): Promise<Pushed> {
   const before = await store.read();
   const setup = await collectClaudeCode(home, await readWritten(machine));
   const memory = await collectMemory(home, today);
-  const heldBack = (await holdBack(setup, home)) || memory.leftOut.some((l) => l.reason.includes(NOT_A_KEY));
+  const allowed = new Set<string>();
+  const heldBack = (await holdBack(setup, home, allowed)) || memory.leftOut.some((l) => l.reason.includes(NOT_A_KEY));
   checkNames(setup, memory);
 
   const settled = await settleStore(before, terminal, dry);
@@ -63,7 +66,7 @@ export async function push(job: Job): Promise<Pushed> {
 
   let contents: Contents = settled.contents;
   if (settled.questions > 0 || differs(next, settled.contents)) {
-    checkAll(next);
+    checkAll(next, before, allowed);
     contents = { setup: next.setup, keys: next.keys, facts: next.facts, clashes: [], version: await store.write(next, before.version) };
     terminal.say("\nSaved to your store on this computer.");
   } else if (open) terminal.say("\nNothing was saved.");
@@ -79,14 +82,20 @@ function differs(next: Pick<Contents, "setup" | "keys" | "facts">, now: Contents
 }
 
 /** Takes out every file that looks like it holds a key, and a skill as a whole. It's reported, and not taken for removed. */
-async function holdBack(setup: Setup, home: string): Promise<boolean> {
+async function holdBack(setup: Setup, home: string, allowed: Set<string>): Promise<boolean> {
   const held = new Set<string>();
   for (const [path, entry] of setup.files) {
     if (lineWithKey(textToScan(entry.bytes)) === null) continue;
     const place = path.startsWith("skills/") ? `${unitOf(path)}: ${path.split("/").slice(2).join("/")}` : unitOf(path);
     // The collected copy has a header of its own, so the line is looked up in the user's file.
     const from = path === "rules/CLAUDE.md" ? "CLAUDE.md" : path.replace(/^subagents\//, "agents/");
-    const line = lineWithKey(textToScan(await readFile(join(home, ".claude", from)).catch(() => new Uint8Array())));
+    const own = textToScan(await readFile(join(home, ".claude", from)).catch(() => new Uint8Array()));
+    const line = lineWithKey(own);
+    // The converter drops comments at the top of a file, so the user's mark can be missing in the collected copy.
+    if (line === null && own.includes(NOT_A_KEY) && !holdsKnownKey(textToScan(entry.bytes))) {
+      allowed.add(path);
+      continue;
+    }
     const what = path.startsWith("skills/") ? "the skill was" : "it was";
     setup.leftOut.push({ item: line === null ? `${place}, or a file it pulls in` : `${place}, line ${line}`, reason: `This looks like it holds a key, so ${what} held back. Move the key to an environment variable, then push again. If it isn't a key, add ${NOT_A_KEY} to that line.` });
     held.add(path.startsWith("skills/") ? `${path.split("/").slice(0, 2).join("/")}/` : path);
@@ -105,20 +114,21 @@ function checkNames(setup: Setup, memory: Memory): void {
   for (const { source } of memory.found) if (holdsKnownKey(source.ref)) throw stop("The name of a memory file, or of its project's folder in ~/.claude/projects,");
 }
 
-/** Looks at everything once more, right before it's saved. */
-function checkAll(next: Pick<Contents, "setup" | "facts">): void {
-  for (const [path, entry] of next.setup) if (lineWithKey(textToScan(entry.bytes)) !== null) throw stop(fileName(path));
-  if (next.facts.some((fact) => noteHoldsKey(factText(fact)))) throw stop("Something in memory");
+/** Looks once more at everything that's new, right before it's saved. */
+function checkAll(next: Pick<Contents, "setup" | "facts">, before: Contents, allowed: Set<string>): void {
+  const old = new Map(before.facts.map((fact) => [fact.id, factText(fact)]));
+  for (const [path, entry] of next.setup) if (!allowed.has(path) && !sameEntry(before.setup.get(path), entry) && lineWithKey(textToScan(entry.bytes)) !== null) throw stop(fileName(path));
+  if (next.facts.some((fact) => old.get(fact.id) !== factText(fact) && noteHoldsKey(factText(fact)))) throw stop("Something in memory");
 }
 
 /** Two computers may have saved at the same time. The user picks, before anything else is compared. */
 async function settleStore(before: Contents, terminal: Terminal, dry: boolean): Promise<{ contents: Contents; questions: number }> {
-  const setup = new Map(before.setup);
+  const setup = splitServers(before.setup);
   const facts = new Map(before.facts.map((fact) => [fact.id, fact]));
   const choices = (n: number) => Array.from({ length: n }, (_, i) => ({ key: String(i + 1), label: `version ${i + 1}` })).reverse();
   const questions: Question[] = [
     ...before.clashes.map(({ path, versions }): Question => ({
-      lines: versions.flatMap((entry, i) => [`Version ${i + 1} of ${fileName(path)}:`, ...(entry ? changedLines(null, entry) : ["(removed)"]).map((line) => `  ${line}`)]),
+      show: () => versions.flatMap((entry, i) => [`Version ${i + 1} of ${fileName(path)}:`, ...(entry ? changedLines(null, entry) : ["(removed)"]).map((line) => `  ${line}`)]),
       text: `${fileName(path)}: Two computers changed it at the same time. Which version stays?`,
       choices: choices(versions.length),
       answer: (key) => {
@@ -128,7 +138,7 @@ async function settleStore(before: Contents, terminal: Terminal, dry: boolean): 
       },
     })),
     ...(before.factClashes ?? []).map((versions): Question => ({
-      lines: versions.map((fact, i) => `Version ${i + 1}: ${factLine(fact)}${fact.status === "active" ? "" : " (taken out)"}`),
+      show: () => versions.map((fact, i) => `Version ${i + 1}: ${factLine(fact)}${fact.status === "active" ? "" : " (taken out)"}`),
       text: "Two computers changed this fact at the same time. Which version stays?",
       choices: choices(versions.length),
       answer: (key) => {
@@ -138,11 +148,11 @@ async function settleStore(before: Contents, terminal: Terminal, dry: boolean): 
     })),
   ];
   for (const question of questions) {
-    terminal.say(`\n${question.lines.join("\n")}`);
+    terminal.say(`\n${question.show().join("\n")}`);
     if (!dry) question.answer(await terminal.ask(question.text, question.choices));
   }
   const { factClashes: _, ...rest } = before;
-  return { contents: { ...rest, setup, facts: [...facts.values()], clashes: [] }, questions: questions.length };
+  return { contents: { ...rest, setup: joinServers(setup), facts: [...facts.values()], clashes: [] }, questions: questions.length };
 }
 
 const listed = (items: { name: string; lines?: string[] }[]) => items.flatMap((item) => [`  ${item.name}`, ...(item.lines ?? []).map((line) => `      ${line}`)]);
@@ -150,7 +160,7 @@ const listed = (items: { name: string; lines?: string[] }[]) => items.flatMap((i
 function showAll(found: Comparison, terminal: Terminal): void {
   for (const group of found.groups) terminal.say(`\n${group.title}:\n${listed(group.items).join("\n")}`);
   if (found.removed.length > 0) terminal.say(`\nRemoved on this computer, still in your store:\n${listed(found.removed).join("\n")}`);
-  for (const question of found.questions) terminal.say(`\nFor you to decide:\n${question.lines.map((line) => `  ${line}`).join("\n")}`);
+  for (const question of found.questions) terminal.say(`\nFor you to decide:\n${question.show().map((line) => `  ${line}`).join("\n")}`);
 }
 
 /** For a look ahead: everything new and changed taken, everything else left as it is. */
@@ -179,7 +189,7 @@ async function askAll(found: Comparison, terminal: Terminal): Promise<void> {
     }
   }
   for (const question of found.questions) {
-    terminal.say(`\n${question.lines.join("\n")}`);
+    terminal.say(`\n${question.show().join("\n")}`);
     question.answer(await terminal.ask(question.text, question.choices));
   }
 }

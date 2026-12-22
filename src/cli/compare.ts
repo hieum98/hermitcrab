@@ -2,11 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Memory } from "../connectors/claude-code/memory.ts";
 import { matchFacts, say, tidy } from "../core/match.ts";
 import { isUnread, mergeSetup, sameEntry, type Files, type Merged } from "../core/merge.ts";
+import { isServer, joinServers, splitServers } from "../core/servers.ts";
 import type { Contents, Fact, Found, KeyRef, Setup } from "../core/types.ts";
 import { combineText } from "../machine/combine.ts";
-import type { Agreed, Seen } from "../machine/state.ts";
+import type { Agreed, Line } from "../machine/state.ts";
 import type { Choice } from "./run.ts";
-import { isServer, isWhole, joinServers, splitServers } from "./servers.ts";
 import { changedLines, count, describe, factLine, fileName, oneLine, twoVersions, unitOf } from "./words.ts";
 
 /** Something the user can take, or not. Until then nothing happens. */
@@ -33,7 +33,8 @@ export interface Removed {
 }
 /** Something only the user can settle. The last choice changes nothing. */
 export interface Question {
-  lines: string[];
+  /** What to show. Called right before the question, since earlier answers can change it. */
+  show(): string[];
   text: string;
   choices: Choice[];
   answer(key: string): void;
@@ -55,7 +56,9 @@ const LATER: Choice = { key: "s", label: "ask me next time" };
 
 /** Compares what was just collected with the store and with what this computer last agreed on. Changes nothing. */
 export async function compare(here: Setup, memory: Memory, store: Contents, last: Agreed | null, today: string): Promise<Comparison> {
-  const setup = await compareSetup({ ...here, files: splitServers(here.files) }, { ...store, setup: splitServers(store.setup) }, last && { ...last, files: splitServers(last.files) });
+  // A servers file that couldn't be read says nothing about any server.
+  const unread = [...(here.unread ?? []), ...(here.unread?.includes("mcp.jsonc") ? ["servers/"] : [])];
+  const setup = await compareSetup({ ...here, unread, files: splitServers(here.files) }, { ...store, setup: splitServers(store.setup) }, last && { ...last, files: splitServers(last.files) });
   const facts = compareFacts(memory, store, last, today);
   return {
     groups: [...setup.groups, ...facts.groups].filter((group) => group.items.length > 0),
@@ -64,7 +67,7 @@ export async function compare(here: Setup, memory: Memory, store: Contents, last
     notes: setup.notes,
     draft: () => ({
       next: { setup: new Map([...joinServers(setup.next)].sort(([a], [b]) => (a < b ? -1 : 1))), keys: keysFor(setup.next, [...here.keys, ...store.keys]), facts: [...facts.next.values()] },
-      agreed: { files: joinServers(setup.agreed), facts: facts.agreed },
+      agreed: { files: joinServers(setup.agreed), lines: facts.lines() },
     }),
   };
 }
@@ -78,8 +81,7 @@ function keysFor(files: Files, keys: KeyRef[]): KeyRef[] {
 async function compareSetup(here: Setup, store: Contents, last: Agreed | null) {
   const next: Files = new Map(store.setup);
   const agreed: Files = new Map();
-  const merged = (await mergeSetup(last?.files ?? null, here.files, store.setup, combineText, here.unread)).map((item): Merged =>
-    item.kind === "combined" && isServer(item.path) && item.result && !isWhole(item.result.bytes) ? { ...item, kind: "clash", result: item.store, ask: true } : item);
+  const merged = await mergeSetup(last?.files ?? null, here.files, store.setup, combineText, here.unread);
   const open = new Map(merged.map((item) => [item.path, item]));
   for (const path of new Set([...here.files.keys(), ...(last?.files.keys() ?? [])])) {
     const [now, before] = [here.files.get(path), last?.files.get(path)];
@@ -106,10 +108,10 @@ async function compareSetup(here: Setup, store: Contents, last: Agreed | null) {
       const isWhole = ![...here.files.keys()].some((path) => unitOf(path) === unitOf(item.path));
       const name = isWhole ? unitOf(item.path) : fileName(item.path);
       removed.set(name, [...(removed.get(name) ?? []), { item, isNewer: !sameEntry(last?.files.get(item.path), item.store) }]);
-    } else if (item.kind === "removed-in-store") notes.push(`${fileName(item.path)} was removed from your store on another computer. It's still on this one.`);
+    } else if (item.kind === "removed-in-store") notes.push(`${fileName(item.path)} isn't in your store any more. It's still on this computer.`);
     else if (item.ask) {
       questions.push({
-        lines: item.store ? [`${fileName(item.path)}, your store (-) and this computer (+):`, ...changedLines(item.store, item.here).map((line) => `  ${line}`)] : [`${fileName(item.path)} changed on this computer, and was removed from your store.`],
+        show: () => item.store ? [`${fileName(item.path)}, your store (-) and this computer (+):`, ...changedLines(item.store, item.here).map((line) => `  ${line}`)] : [`${fileName(item.path)} changed on this computer, and was removed from your store.`],
         text: `${fileName(item.path)}: Which one stays?`,
         choices: [{ key: "h", label: "this computer's" }, { key: "t", label: item.store ? "your store's" : "removed" }, LATER],
         answer: (key) => {
@@ -143,116 +145,168 @@ async function compareSetup(here: Setup, store: Contents, last: Agreed | null) {
   };
 }
 
+/**
+ * Memory is compared line by line. Each line that stood here at the last push carries what the user decided about it then,
+ * so an unchanged line never asks again, whatever happened to its fact in the store since. Only lines that are new or
+ * changed, and facts whose lines are all gone, are for the user.
+ */
 function compareFacts(memory: Memory, store: Contents, last: Agreed | null, today: string) {
   const next = new Map(store.facts.map((fact) => [fact.id, fact]));
-  const agreed = new Map<string, Seen>([...(last?.facts ?? [])].filter(([id]) => next.has(id)));
+  const old = (last?.lines ?? []).filter((line) => line.fact === null || next.has(line.fact));
+  const project = (ref: string) => ref.split("/")[1] ?? "";
+  const keyOf = (item: Pick<Found, "text" | "under" | "scope">) => `${item.scope}\n${print(item)}`;
 
-  // The user may have said that a fact counts elsewhere than the file it stands in suggests. That holds.
-  const moved = new Map([...agreed].flatMap(([id, seen]) => [[`${seen.ref}\n${seen.print}`, next.get(id) as Fact], [seen.print, next.get(id) as Fact]]));
-  let found = memory.found.map((item) => {
-    const own = moved.get(`${item.source.ref}\n${print(item)}`) ?? moved.get(print(item));
-    const taken = own && store.facts.some((fact) => fact !== own && fact.status === "active" && fact.scope === item.scope && print(fact) === print(item));
-    return own && own.scope !== item.scope && !taken ? { ...item, scope: own.scope } : item;
-  });
-
-  // Texts that stand here as they did at the last push, while the store moved on: the store's version counts.
-  const settled = new Set<string>();
-  for (const [id, seen] of agreed) {
-    const fact = next.get(id) as Fact;
-    if (print(fact) === seen.print && fact.status === "active") continue;
-    const old = found.filter((item) => print(item) === seen.print && (item.scope === fact.scope || fact.scope === "all"));
-    if (old.length > 0) settled.add(id);
-    found = found.filter((item) => !old.includes(item));
+  // Which line of last time a line is: the same text in the same file, else in the same project, else anywhere for what counts everywhere.
+  const stood = new Set<Line>();
+  const known = new Map<Found, Line>();
+  for (const item of memory.found) {
+    const alike = old.filter((line) => line.print === print(item) && line.scope === item.scope);
+    const line = alike.find((l) => fileOf(l.ref) === fileOf(item.source.ref)) ?? alike.find((l) => project(l.ref) === project(item.source.ref)) ?? (item.scope === "all" ? alike[0] : undefined);
+    if (!line) continue;
+    known.set(item, line);
+    // A line that moved leaves none behind.
+    for (const same of alike) if (project(same.ref) === project(line.ref) || item.scope === "all") stood.add(same);
   }
-  // A text the user replaced with another one doesn't come back while that other one is here.
-  const here = new Set(found.map(print));
-  for (const fact of store.facts) {
-    if (fact.status !== "retired" || !store.facts.some((other) => other.replaces.includes(fact.id) && here.has(print(other)))) continue;
-    found = found.filter((item) => print(item) !== print(fact));
+  const isHere = (id: string) => [...stood].some((line) => line.fact === id);
+
+  const vanished = old.filter((line) => !stood.has(line) && line.fact !== null);
+  const linesOf = (id: string) => vanished.filter((line) => line.fact === id);
+  // For matching, a fact stands where its vanished lines stood. One that still has a line here can't be edited or gone.
+  const places = new Set<Fact["sources"][0]>();
+  const candidates = store.facts.map((fact) => {
+    const lines = isHere(fact.id) ? [] : linesOf(fact.id);
+    if (lines.length === 0) return fact;
+    const sources = lines.map(({ ref }) => {
+      const source = { ai: "claude-code", ref: memory.held.has(project(ref)) ? ref.replace(/#\d+$/, "#moved") : ref, date: today };
+      if (memory.wasRead({ ...source, ref })) places.add(source);
+      return source;
+    });
+    return { ...fact, sources };
+  });
+  const compareNew = () => matchFacts(memory.found.filter((item) => !known.has(item)), candidates, (source) => places.has(source));
+
+  let matched = compareNew();
+  // A line left out for another fact stays quiet while that fact stands here, also when it was only edited.
+  const edited = new Set(matched.updates.map(({ fact }) => fact.id));
+  const back = [...known].filter(([, { instead }]) => instead !== undefined && !isHere(instead) && !edited.has(instead));
+  if (back.length > 0) {
+    for (const [item] of back) known.delete(item);
+    matched = compareNew();
   }
 
-  // Where a fact stands now is this computer's own knowledge, so it goes before what the store remembers.
-  const facts = store.facts.filter((fact) => !settled.has(fact.id)).map((fact) => {
-    const seen = agreed.get(fact.id);
-    const place = seen && fact.sources.every((s) => s.ref !== seen.ref) ? [{ ai: "claude-code", ref: seen.ref, date: today }] : [];
-    return { ...fact, sources: [...place, ...fact.sources] };
-  });
-  const mine = new Map(facts.filter((fact) => agreed.has(fact.id)).flatMap((fact) => fact.sources.map((source) => [source, agreed.get(fact.id)?.ref])));
-  // Only the place where it stood last decides whether it's gone. Older ones may belong to files that were renamed.
-  const wasRead = (source: Fact["sources"][0]) => mine.has(source) && memory.wasRead({ ...source, ref: mine.get(source) ?? source.ref });
-  const matched = matchFacts(found, facts, wasRead);
-  const saved = (fact: Fact) => next.get(fact.id) as Fact;
+  /** What became of a text that was looked at in this run. */
+  const decided = new Map<string, Pick<Line, "fact" | "instead">>();
+  /** Lines that are gone but not settled yet, so the next run still knows them. */
+  const waiting = new Set(vanished);
+  /** After "only the one just found": which fact took the place of which. */
+  const took = new Map<string, string>();
+  const settle = (id: string) => linesOf(id).forEach((line) => waiting.delete(line));
+  const saved = (id: string) => next.get(id) as Fact;
+  const latest = (id: string): string => (took.has(id) ? latest(took.get(id) as string) : id);
 
-  const sourcesWith = (fact: Fact, item: Found) => {
-    if (fact.sources.some((s) => s.ai === item.source.ai && s.ref === item.source.ref)) return fact.sources;
-    return [...fact.sources.filter((s) => s.ai !== item.source.ai || fileOf(s.ref) !== fileOf(item.source.ref)), item.source];
+  const link = (id: string, item: Found) => {
+    const { sources, ...fact } = saved(id);
+    const isKnown = sources.some((s) => s.ai === item.source.ai && s.ref === item.source.ref);
+    const others = sources.filter((s) => s.ai !== item.source.ai || fileOf(s.ref) !== fileOf(item.source.ref));
+    next.set(id, { ...fact, sources: isKnown ? sources : [...others, item.source] });
+    decided.set(keyOf(item), { fact: id });
   };
-  const see = (id: string, item: Found) => agreed.set(id, { print: print(item), ref: item.source.ref });
-  const add = (item: Found, status: Fact["status"], more: Partial<Fact> = {}) => {
+  const add = (item: Found, scope = item.scope): string => {
+    // The user can let one text from two projects count everywhere. That's still one fact.
+    const twin = [...next.values()].find((fact) => fact.status === "active" && fact.scope === scope && print(fact) === print(item));
     const { source, project: _, ...rest } = item;
-    const fact: Fact = { id: randomUUID(), ...rest, home: "personal", status, sources: [source], approved: status === "active" ? today : null, updated: today, replaces: [], ...more };
-    next.set(fact.id, fact);
-    if (status === "active") see(fact.id, item);
+    const id = twin?.id ?? randomUUID();
+    if (!twin) next.set(id, { id, ...rest, scope, home: "personal", status: "active", sources: [source], approved: today, updated: today, replaces: [] });
+    link(id, item);
+    return id;
   };
-  const update = (fact: Fact, item: Found) => {
-    const { under: _, ...rest } = saved(fact);
-    next.set(fact.id, { ...rest, text: item.text, ...(item.under && { under: item.under }), kind: item.kind, sources: sourcesWith(saved(fact), item), approved: today, updated: today });
-    see(fact.id, item);
+  const refuse = (item: Found) => {
+    const { source, project: _, ...rest } = item;
+    const id = randomUUID();
+    next.set(id, { id, ...rest, home: "personal", status: "rejected", sources: [source], approved: null, updated: today, replaces: [] });
+    decided.set(keyOf(item), { fact: null });
+  };
+  const update = (id: string, item: Found) => {
+    const { under: _, ...rest } = saved(id);
+    next.set(id, { ...rest, text: item.text, ...(item.under && { under: item.under }), kind: item.kind, approved: today, updated: today });
+    link(id, item);
+    settle(id);
+  };
+  const retire = (id: string) => {
+    next.set(id, { ...saved(id), status: "retired", updated: today });
+    settle(id);
   };
 
   for (const { fact, found: item } of matched.same) {
-    next.set(fact.id, { ...saved(fact), sources: sourcesWith(saved(fact), item) });
-    see(fact.id, item);
+    link(fact.id, item);
+    settle(fact.id);
   }
-  const isHere = new Set(matched.same.map(({ fact }) => fact.id));
+  for (const item of matched.hidden) decided.set(keyOf(item), { fact: null });
+
   const question = (fact: Fact, item: Found): Question => {
-    const [before, after] = twoVersions(fact, item);
-    // The answer settles the saved one too. It isn't "removed here" later, just because its old text is gone.
-    const settle = () => !isHere.has(fact.id) && agreed.delete(fact.id);
+    const now = () => saved(latest(fact.id));
     return {
-      lines: [`Saved already: ${before}`, `Just found:    ${after}`],
+      show: () => {
+        const [before, after] = twoVersions(now(), item);
+        return [`Saved already: ${before}`, `Just found:    ${after}`];
+      },
       text: "These two are close. What should stay?",
       choices: [{ key: "b", label: "both" }, { key: "n", label: "only the one just found" }, { key: "o", label: "only the saved one" }, LATER],
       answer: (key) => {
-        if (key === "b") add(item, "active");
+        const { id } = now();
+        if (key === "b") add(item);
+        if (key === "o") refuse(item);
         if (key === "n") {
-          next.set(fact.id, { ...saved(fact), status: "retired", updated: today });
-          agreed.delete(fact.id);
-          add(item, "active", { replaces: [fact.id] });
+          const mine = add(item);
+          if (mine !== id) {
+            retire(id);
+            next.set(mine, { ...saved(mine), replaces: [...new Set([...saved(mine).replaces, id])] });
+            took.set(id, mine);
+          }
         }
-        if (key === "o") add(item, "rejected");
-        if (key === "b" || key === "o") settle();
+        if (key !== "s") settle(fact.id);
       },
     };
   };
   // Changed here and in the store: that's for the user, too.
-  const bothChanged = matched.updates.filter(({ fact }) => print(fact) !== agreed.get(fact.id)?.print);
+  const bothChanged = matched.updates.filter(({ fact }) => linesOf(fact.id).every((line) => line.print !== print(saved(fact.id))));
   const updates = matched.updates.filter((u) => !bothChanged.includes(u));
-  const asked = new Set([...bothChanged, ...matched.pairs].map(({ fact }) => fact.id));
+  const questions = [...bothChanged, ...matched.pairs];
+  const asked = new Set(questions.map(({ fact }) => fact.id));
 
   const elsewhere = (item: Found): Item["elsewhere"] => {
-    if (item.scope !== "all") return { label: "yes, and for every project", take: () => add(item, "active", { scope: "all" }) };
-    return item.project ? { label: `yes, but only for the project ${oneLine(item.project)}`, take: () => add(item, "active", { scope: `project:${item.project}` }) } : undefined;
+    if (item.scope !== "all") return { label: "yes, and for every project", take: () => void add(item, "all") };
+    return item.project ? { label: `yes, but only for the project ${oneLine(item.project)}`, take: () => void add(item, `project:${item.project}`) } : undefined;
   };
   const order = (item: Found) => `${item.scope} ${item.kind}`;
+  /** Follows a decision to the fact that counts now. */
+  const followed = (was: Pick<Line, "fact" | "instead">): Pick<Line, "fact" | "instead"> => {
+    if (was.fact !== null && took.has(was.fact)) return { fact: null, instead: latest(was.fact) };
+    return { fact: was.fact, ...(was.instead && { instead: latest(was.instead) }) };
+  };
   return {
-    next, agreed,
+    next,
+    /** Every line that stands here now, with what's decided about it, and the ones that are still waiting. */
+    lines: (): Line[] => [
+      ...waiting,
+      ...memory.found.flatMap((item) => {
+        const was = known.get(item) ?? decided.get(keyOf(item)) ?? (item.scope !== "all" ? decided.get(`all\n${print(item)}`) : undefined);
+        return was ? [{ ref: item.source.ref, scope: item.scope, print: print(item), ...followed(was) }] : [];
+      }),
+    ],
     groups: [
-      { title: "New in memory", items: [...matched.fresh].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0)).map((item) => ({ name: factLine(item), lines: [], take: () => add(item, "active"), reject: () => add(item, "rejected"), elsewhere: elsewhere(item) })) },
+      { title: "New in memory", items: [...matched.fresh].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0)).map((item) => ({ name: factLine(item), lines: [], take: () => void add(item), reject: () => refuse(item), elsewhere: elsewhere(item) })) },
       { title: "Changed in memory", items: updates.map(({ fact, found: item }) => {
         const [before, after] = twoVersions(fact, item);
-        return { name: after, lines: [`was: ${before}`], take: () => update(fact, item) };
+        return { name: after, lines: [`was: ${before}`], take: () => update(fact.id, item) };
       }) },
     ] satisfies Group[],
-    // A fact that's part of a question is settled there.
-    removed: matched.gone.filter((fact) => !asked.has(fact.id)).map((fact): Removed => ({
-      name: `${factLine(fact)}${print(fact) === agreed.get(fact.id)?.print ? "" : NEWER}`,
-      everywhere: () => {
-        next.set(fact.id, { ...saved(fact), status: "retired", updated: today });
-        agreed.delete(fact.id);
-      },
-      onlyHere: () => void agreed.delete(fact.id),
+    // A fact that's part of a question is settled there. One that may be a held-back line isn't gone.
+    removed: matched.gone.filter((fact) => !asked.has(fact.id) && !linesOf(fact.id).some((line) => memory.held.has(project(line.ref)))).map((fact): Removed => ({
+      name: `${factLine(fact)}${linesOf(fact.id).some((line) => line.print === print(fact)) ? "" : NEWER}`,
+      everywhere: () => retire(fact.id),
+      onlyHere: () => settle(fact.id),
     })),
-    questions: [...bothChanged, ...matched.pairs].map(({ fact, found: item }) => question(fact, item)),
+    questions: questions.map(({ fact, found: item }) => question(fact, item)),
   };
 }

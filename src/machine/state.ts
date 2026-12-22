@@ -9,19 +9,25 @@ import { readJson, writeJson, writeSafely } from "./folder.ts";
 const State = z.object({
   /** The setup as this computer had it at the last push. Contents stand in base/, named by hash. */
   files: z.record(z.string(), z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/), executable: z.boolean() })),
-  /** Facts this computer's own files held at the last push: id -> a print of the text that stood there, and where. */
-  facts: z.record(z.string(), z.object({ print: z.string(), ref: z.string() })),
+  /** Every line of memory this computer had at the last push, and what the user decided about it. */
+  lines: z.array(z.object({
+    ref: z.string(),
+    scope: z.string(),
+    /** Of the text, tidied. */
+    print: z.string(),
+    /** The fact it became. Null: the user didn't want it. */
+    fact: z.string().nullable(),
+    /** The fact the user took instead. While that one stands here, this line stays quiet. */
+    instead: z.string().optional(),
+  })),
 });
 
-export interface Seen {
-  print: string;
-  ref: string;
-}
+export type Line = z.infer<typeof State>["lines"][number];
 
 /** What this computer and the store last agreed on. */
 export interface Agreed {
   files: Files;
-  facts: Map<string, Seen>;
+  lines: Line[];
 }
 
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -42,14 +48,14 @@ export async function readState(machine: string, again = true): Promise<Agreed |
     }
     files.set(path, { bytes, executable: entry.executable });
   }
-  return { files, facts: new Map(Object.entries(state.facts)) };
+  return { files, lines: state.lines };
 }
 
 const sorted = <T>(entries: Iterable<[string, T]>): Record<string, T> => Object.fromEntries([...entries].sort(([a], [b]) => (a < b ? -1 : 1)));
 
 /** Writes only when something differs. The contents go first, so the state never names one that isn't there. */
 export async function writeState(machine: string, agreed: Agreed): Promise<void> {
-  const next = { files: sorted([...agreed.files].map(([path, e]) => [path, { hash: hash(e.bytes), executable: e.executable }])), facts: sorted(agreed.facts) };
+  const next = { files: sorted([...agreed.files].map(([path, e]) => [path, { hash: hash(e.bytes), executable: e.executable }])), lines: [...agreed.lines].sort((a, b) => (`${a.ref} ${a.print}` < `${b.ref} ${b.print}` ? -1 : 1)) };
   const base = join(machine, "base");
   const there = new Set(await readdir(base).catch(() => []));
   const wanted = new Set<string>();
