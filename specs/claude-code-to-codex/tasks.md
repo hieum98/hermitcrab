@@ -8,7 +8,7 @@
 - [x] T4. Plan for Codex: marked sections, clashes, servers, commands, losses. (R6 to R12, R15) e3ad13436f8437d349dbb62693e61f2946262e67
 - [x] T5. ChatGPT export, copied from foxpack with its notice. (R13) ff1aa1ef22c6d32e5e54d30a9431c431e271644e
 - [x] T6. Command line, packed package, CI file. (R14) ff1aa1ef22c6d32e5e54d30a9431c431e271644e
-- [x] T7. Fix the reviewer's flags F1 to F15, tests first. @@
+- [x] T7. Fix the reviewer's flags F1 to F15, tests first. b3c0b3dce32b56e3421ee0db706250b172aa7612
 
 ## Milestone 2
 - [ ] T8. Tests for R16 to R22; see them fail; lock.

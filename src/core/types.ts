@@ -45,3 +45,61 @@ export interface Plan {
 
 /** Path to hash: what Hermitcrab itself last wrote. */
 export type Written = Record<string, string>;
+
+/** Where a fact was found. `ref` is the file and the place in it. */
+export const Source = z.object({ ai: z.string(), ref: z.string(), date: z.string() });
+export type Source = z.infer<typeof Source>;
+
+export const Kind = z.enum(["preference", "fact", "person", "project", "instruction", "note", "lesson"]);
+export type Kind = z.infer<typeof Kind>;
+
+/** Something an AI knows, in the user's own words. */
+export const Fact = z.object({
+  id: z.string(),
+  text: z.string(),
+  kind: Kind,
+  /** "all", or "project:<name>". */
+  scope: z.string(),
+  home: z.enum(["personal", "general"]),
+  status: z.enum(["active", "retired", "rejected"]),
+  sources: z.array(Source).min(1),
+  approved: z.string().nullable(),
+  updated: z.string(),
+  replaces: z.array(z.string()),
+});
+export type Fact = z.infer<typeof Fact>;
+
+/** A fact as it was just collected, before anyone decided about it. */
+export type Found = Pick<Fact, "text" | "kind" | "scope"> & { source: Source };
+
+/** The latest snapshots of each half. More than one means two computers saved at the same time. */
+export const Version = z.object({ general: z.array(z.string()), personal: z.array(z.string()) });
+export type Version = z.infer<typeof Version>;
+
+/** Everything a store holds. */
+export interface Contents {
+  setup: Map<string, SetupEntry>;
+  keys: KeyRef[];
+  facts: Fact[];
+  /** Files that two computers changed differently. The first version is the one in `setup`. */
+  clashes: { path: string; versions: (SetupEntry | null)[] }[];
+  version: Version;
+}
+
+export interface Store {
+  read(): Promise<Contents>;
+  /** The contents as they were at a version, or null when the store doesn't have it. */
+  readAt(version: Version): Promise<Contents | null>;
+  /** Saves new snapshots on top of `basedOn` and returns their version. Never changes an old one. */
+  write(next: Pick<Contents, "setup" | "keys" | "facts">, basedOn: Version): Promise<Version>;
+}
+
+/** An error with a message for the user: what happened, whether anything was saved, what to do next. */
+export class UserError extends Error {
+  readonly code: "damaged" | "busy" | "changed" | "unsafe-path" | "failed";
+  constructor(code: UserError["code"], message: string) {
+    super(message);
+    this.name = "UserError";
+    this.code = code;
+  }
+}
