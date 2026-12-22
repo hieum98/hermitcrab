@@ -11,3 +11,6 @@
 - M1. Decided: the end mark of a section carries a hash of the section. If the user edits Hermitcrab's part, their edit stays and is reported.
 - M1. Found: one rule with a broken header makes rulesync drop every rule, with only a console line. Fixed by rewriting each header before rulesync sees it, and by checking that every file staged comes back. Tests added first.
 - M1. T1 to T3 share one snapshot: the reader was built in one piece.
+- M1. Departure from the sketch, allowed by the brief's first fork: MCP servers are written for Codex by hand (`codex/servers.ts`). rulesync wrote key references Codex passes on literally, and SSE servers as if they were ordinary ones. It still converts rules, skills and subagents.
+- M1. Decided: a description nobody wrote becomes the first paragraph of the skill or command, as Claude Code does.
+- M1. Decided: `$1` in a command is put into words like `$ARGUMENTS`.

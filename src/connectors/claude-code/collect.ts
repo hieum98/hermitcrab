@@ -70,7 +70,7 @@ export async function collectClaudeCode(realHome: string): Promise<Setup> {
     await writeTree(temp, staged);
     await mkdir(join(temp, ".rulesync"), { recursive: true });
     await writeFile(join(temp, "rulesync.jsonc"), "{}");
-    await runRulesync(temp, "import");
+    await runRulesync(temp, "collect");
     const files = await readTree(join(temp, ".rulesync"), "setup", leftOut);
     if (!staged.has(".claude.json")) files.delete("mcp.jsonc"); // rulesync writes an empty one
     for (const [path, item] of expected) if (!files.has(path)) leftOut.push({ item, reason: "The converter (rulesync) couldn't read it." });

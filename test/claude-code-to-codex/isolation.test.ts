@@ -1,5 +1,7 @@
 import * as fc from "fast-check";
-import { access } from "node:fs/promises";
+import { access, mkdir, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTempHome } from "../../src/bridge/temp-home.ts";
 import { collectClaudeCode } from "../../src/connectors/claude-code/collect.ts";
@@ -28,6 +30,19 @@ describe("R1: nothing outside the temporary folder changes", () => {
       throw new Error("step failed");
     })).rejects.toThrow("step failed");
     expect(await exists(seen)).toBe(false);
+  });
+
+  it("test_r1_folders_left_by_a_killed_run_are_removed_later", async () => {
+    const old = join(tmpdir(), "hermitcrab-old");
+    const fresh = join(tmpdir(), "hermitcrab-fresh");
+    await mkdir(join(old, "inside"), { recursive: true });
+    await mkdir(fresh);
+    const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000);
+    await utimes(old, twoDaysAgo, twoDaysAgo);
+    await withTempHome(async () => {});
+    expect(await exists(old)).toBe(false);
+    expect(await exists(fresh)).toBe(true);
+    await rm(fresh, { recursive: true });
   });
 
   it("test_r1_collect_and_plan_leave_the_real_homes_alone", async () => {

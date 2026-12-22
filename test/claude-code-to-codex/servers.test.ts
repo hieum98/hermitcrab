@@ -40,6 +40,13 @@ describe("R10: servers in a form Codex reads", () => {
     expect(plan.leftOut.some((l) => l.item.includes("odd"))).toBe(true);
   });
 
+  it("test_r10_what_cannot_be_a_server_is_reported", async () => {
+    const { plan, servers } = await codexServers({ empty: {}, words: "npx thing", odd: { type: "http", url: "https://example.com", headers: { Authorization: "Basic ${LOGIN}" } }, ok: { command: "ok" } });
+    expect(Object.keys(servers)).toEqual(["odd", "ok"]);
+    expect(servers.odd?.env_http_headers).toEqual({ Authorization: "ODD_AUTHORIZATION" });
+    expect(plan.leftOut.map((l) => l.item).sort()).toEqual(["server empty", "server words"]);
+  });
+
   it("test_r10_settings_codex_lacks_are_reported", async () => {
     const { plan, servers } = await codexServers({ a: { command: "a", headersHelper: "x", timeout: 5 } });
     expect(servers.a).toEqual({ command: "a" });

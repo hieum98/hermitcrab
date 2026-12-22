@@ -3,7 +3,7 @@ import { generate, importFromTool } from "rulesync";
 
 const FEATURES = ["rules", "skills", "subagents", "commands", "mcp"] as const;
 
-if (process.argv[2] === "import") {
+if (process.argv[2] === "collect") {
   await importFromTool({ target: "claudecode", global: true, silent: false, features: [...FEATURES] });
 } else {
   await generate({ targets: ["codexcli"], global: true, silent: false, features: ["rules", "skills", "subagents"] });

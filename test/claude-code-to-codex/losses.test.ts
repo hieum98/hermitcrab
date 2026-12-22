@@ -49,6 +49,12 @@ describe("R12: commands become skills", () => {
     expect(p.changes.some((c) => c.path.startsWith(".codex/prompts"))).toBe(false);
   });
 
+  it("test_r12_numbered_arguments_in_words", async () => {
+    const p = await plan({ ".claude/commands/pr/open.md": "Open $1 as $ARGUMENTS[1], it costs $100.\n" });
+    const skill = p.changes.find((c) => c.path === ".agents/skills/pr-open/SKILL.md");
+    expect(text(skill?.after)).toContain("Open (part 1 of the text the user gave with this request) as (part 2 of the text the user gave with this request), it costs $100.");
+  });
+
   it("test_r12_a_command_without_a_description_gets_one", async () => {
     const p = await plan({ ".claude/commands/tidy.md": "Tidy the imports.\nThen stop.\n" });
     expect(text(p.changes[0]?.after)).toMatch(/description: .*Tidy the imports/);

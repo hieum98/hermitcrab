@@ -2,8 +2,8 @@ import { execFile } from "node:child_process";
 import { extname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** "import" reads Claude Code's files into .rulesync/. "generate" writes Codex's files from it. */
-export type Job = "import" | "generate";
+/** "collect" reads Claude Code's files into .rulesync/. "generate" writes Codex's files from it. */
+export type Job = "collect" | "generate";
 
 /**
  * Runs rulesync on a temporary home. It gets nothing of the user's environment
