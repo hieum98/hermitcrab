@@ -14,7 +14,7 @@ ecc58b7f565dce4238c27c035ef181d858012a3d8e0bd57799a3dac151ab7319  test/claude-co
 17905b71944a096908c0c380b3d752df2bcbb88827db5afaeb4d096408f7b55c  test/claude-code-to-codex/losses.test.ts
 34943932544d6c7e100fce54f8fea6784ab7c9107963fb0034cab329f27fbbfd  test/claude-code-to-codex/machine.test.ts
 39a439c5efaf075d08137702c84f63fbcaa8c2c1c2beb142bad863f7e043866d  test/claude-code-to-codex/match.test.ts
-95a5d0308f3cd61ac1a83c75887958bea725dfe80d47aad68db767eb0669af88  test/claude-code-to-codex/merge.test.ts
+60dfe33b0c2cd6524139fd7755a44f71866c69a4850bbe322c9357ecdd317f3a  test/claude-code-to-codex/merge.test.ts
 e8bbef74bae0d78646c13164ee8a19486b3b6c6fbb37100186e835f68665411a  test/claude-code-to-codex/package.test.ts
 1761c92c7c2c537c66b55ec127c940727190aab0a4538b93cfcf54e4962be060  test/claude-code-to-codex/real-codex.test.ts
 b3d9a802c9d06315e02b3b5c2e4d5a24f5f06e99b9c4318f2d41df79b4bb2646  test/claude-code-to-codex/real-codex.ts

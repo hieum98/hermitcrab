@@ -72,9 +72,9 @@ describe("R19: the design's merge table", () => {
       expect(await run(one, one, one)).toEqual([]);
       const ab = new Map((await run(last, one, two)).map((m) => [m.path, m]));
       const ba = new Map((await run(last, two, one)).map((m) => [m.path, m]));
-      const mirror: Record<string, string[]> = { new: ["from-store"], changed: ["from-store"], "from-store": ["new", "changed"], combined: ["combined"], clash: ["clash", "removed-here"], "removed-here": ["removed-in-store", "clash"], "removed-in-store": ["removed-here"] };
+      const mirror: Record<string, string[]> = { new: ["from-store"], changed: ["from-store"], "from-store": ["new", "changed"], combined: ["combined"], clash: ["clash", "removed-here"], "removed-here": ["removed-in-store", "clash"], "removed-in-store": ["removed-here"], differs: ["differs"] };
       expect([...ab.keys()].sort()).toEqual([...ba.keys()].sort());
-      const differ = ["a", "b", "c"].filter((p) => one[p] !== two[p]);
+      const differ = (["a", "b", "c"] as const).filter((p) => one[p] !== two[p]);
       expect([...ab.keys()].sort()).toEqual(differ);
       for (const [path, m] of ab) expect(mirror[m.kind]).toContain(ba.get(path)?.kind);
       for (const m of ab.values()) if (m.kind === "combined") expect(text(m.result?.bytes)).toBe(text(ba.get(m.path)?.result?.bytes));

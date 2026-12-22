@@ -1,15 +1,96 @@
 import type { Fact, Found } from "./types.ts";
 
-export const tidy = (_text: string): string => "";
+/** A text in the form used for comparing only. What gets saved is always the user's own text. */
+export const tidy = (text: string): string =>
+  text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim().replace(/[.!?…,;:\s]+$/u, "").replace(/^(?:i|the user|user)\s+/, "");
+
+const words = (text: string): string[] => tidy(text).split(/[^\p{L}\p{N}_-]+/u).filter(Boolean);
+
+/** How much of the shorter text's words also stand in the longer one, from 0 to 1. */
+function overlap(a: string[], b: string[]): number {
+  const [short, long] = a.length <= b.length ? [a, [...b]] : [b, [...a]];
+  let shared = 0;
+  for (const word of short) {
+    const at = long.indexOf(word);
+    if (at >= 0) {
+      long.splice(at, 1);
+      shared++;
+    }
+  }
+  return short.length > 0 ? shared / short.length : 0;
+}
+
+const SIMILAR = 0.8;
+/** An edited line that moved within its file still shares at least half its words. */
+const MOVED = 0.5;
 
 export interface Matched {
+  /** Rejected before, so not shown again. */
   hidden: Found[];
+  /** Already saved: only a new place to remember. */
   same: { fact: Fact; found: Found }[];
+  /** The same place says something new. */
   updates: { fact: Fact; found: Found }[];
+  /** Close to a saved fact: the user looks at both. */
   pairs: { fact: Fact; found: Found }[];
   fresh: Found[];
+  /** Saved from one of the files just read, and no longer there. */
   gone: Fact[];
 }
-export function matchFacts(_found: Found[], _saved: Fact[]): Matched {
-  return { hidden: [], same: [], updates: [], pairs: [], fresh: [], gone: [] };
+
+const fileOf = (ref: string) => ref.replace(/#[^#]*$/, "");
+
+/** Compares what was just collected with what's saved. The first rule that fits wins. */
+export function matchFacts(found: Found[], saved: Fact[]): Matched {
+  const got: Matched = { hidden: [], same: [], updates: [], pairs: [], fresh: [], gone: [] };
+  const seen = new Set<string>();
+  const once = found.filter((item) => {
+    const key = `${item.scope}\n${tidy(item.text)}`;
+    return !seen.has(key) && seen.add(key);
+  });
+  const active = saved.filter((fact) => fact.status === "active");
+  const reaches = (fact: Fact, item: Found) => fact.scope === item.scope || fact.scope === "all";
+
+  // Exact texts first, so that a line that only moved isn't taken for an edit of another.
+  const settled = new Set<Fact>();
+  const rest: Found[] = [];
+  for (const item of once) {
+    const text = tidy(item.text);
+    const rejected = saved.find((fact) => fact.status === "rejected" && reaches(fact, item) && tidy(fact.text) === text);
+    const same = active.find((fact) => reaches(fact, item) && tidy(fact.text) === text);
+    if (rejected) got.hidden.push(item);
+    else if (same) {
+      got.same.push({ fact: same, found: item });
+      settled.add(same);
+    } else rest.push(item);
+  }
+
+  const files = new Set(found.map((item) => `${item.source.ai}\n${fileOf(item.source.ref)}`));
+  const open = active.filter((fact) => !settled.has(fact) && fact.sources.some((s) => files.has(`${s.ai}\n${fileOf(s.ref)}`)));
+  const candidates = rest.flatMap((item) => open.map((fact) => {
+    const place = fact.sources.find((s) => s.ai === item.source.ai && fileOf(s.ref) === fileOf(item.source.ref));
+    const share = place ? overlap(words(fact.text), words(item.text)) : 0;
+    return { item, fact, fits: place !== undefined && (place.ref === item.source.ref || share >= MOVED), score: share + (place?.ref === item.source.ref ? 0.25 : 0) };
+  })).filter((c) => c.fits).sort((a, b) => b.score - a.score);
+  const updated = new Set<Found>();
+  for (const { item, fact } of candidates) {
+    if (updated.has(item) || settled.has(fact)) continue;
+    got.updates.push({ fact, found: item });
+    updated.add(item);
+    settled.add(fact);
+  }
+
+  for (const item of rest.filter((r) => !updated.has(r))) {
+    const mine = words(item.text);
+    const near = active
+      .filter((fact) => fact.kind === item.kind && reaches(fact, item))
+      .map((fact) => ({ fact, theirs: words(fact.text) }))
+      .filter(({ theirs }) => mine.length >= 4 && theirs.length >= 4)
+      .map(({ fact, theirs }) => ({ fact, share: overlap(mine, theirs) }))
+      .sort((a, b) => b.share - a.share)[0];
+    if (near && near.share >= SIMILAR) got.pairs.push({ fact: near.fact, found: item });
+    else got.fresh.push(item);
+  }
+  got.gone = open.filter((fact) => !settled.has(fact));
+  return got;
 }

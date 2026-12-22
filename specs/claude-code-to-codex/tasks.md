@@ -11,7 +11,7 @@
 - [x] T7. Fix the reviewer's flags F1 to F15, tests first. b3c0b3dce32b56e3421ee0db706250b172aa7612
 
 ## Milestone 2
-- [ ] T8. Tests for R16 to R22; see them fail; lock.
+- [x] T8. Tests for R16 to R22; see them fail; lock. 2d7ab97fea3c39c8520efb78dd8503bd8e7667ed
 - [ ] T9. Machine folder: paths, JSON files, lock. (R16, R17)
 - [ ] T10. Tidying, matching facts, merging setups. (R18, R19)
 - [ ] T11. Local store. (R20)

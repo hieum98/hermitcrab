@@ -27,3 +27,5 @@ Verdict on each: fixed as task T7, tests first, except the last part of F15: the
 - Decided: facts are compared by their tidied text itself. No fingerprint is stored, since the text is in the record anyway.
 - Decided: when two latest snapshots changed the same file differently, the newer stands and both come back as a clash for the user to settle. Reading can't ask.
 - Decided: a lock from another computer (a shared home folder) is never taken over, because its process can't be checked from here.
+- Locked-test change, minutes after locking: `merge.test.ts`, the mirror property. Its table of kinds left out "differs" (both sides new and different), which the design's table has as "ask". The entry was added; nothing was loosened. A type error in the same test was fixed.
+- Found: in this version of fast-check, `fc.assert` must be awaited. One test wasn't, and would have passed without checking. Fixed before locking.
