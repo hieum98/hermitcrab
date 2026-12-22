@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmod, link, mkdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, readdir, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 import { z } from "zod";
@@ -62,9 +62,20 @@ export async function withLock<T>(folder: string, fn: () => Promise<T>): Promise
     await rm(mine, { force: true });
   }
   try {
+    await clearScraps(folder);
     return await fn();
   } finally {
     await rm(path, { force: true });
+  }
+}
+
+/** Removes what a run that was cut off left half written. Only the run that holds the lock may do this. */
+async function clearScraps(folder: string): Promise<void> {
+  for (const name of await readdir(folder, { recursive: true })) {
+    if (/\.[0-9a-f]{8}\.tmp$/.test(name)) await rm(join(folder, name), { force: true });
+    if (!/^lock\.[0-9a-f-]{36}$/.test(name)) continue;
+    const lock = Lock.safeParse(tryJson((await readText(join(folder, name))) ?? ""));
+    if (lock.success && lock.data.host === hostname() && !isAlive(lock.data.pid)) await rm(join(folder, name), { force: true });
   }
 }
 

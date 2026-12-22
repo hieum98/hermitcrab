@@ -80,3 +80,22 @@ export function noteHoldsKey(text: string): boolean {
   }
   return false;
 }
+
+/** The number of the first line that looks like it holds a key, or null. For whole files, where ordinary words about keys are common. */
+export function lineWithKey(text: string): number | null {
+  const at = text.split(/\r?\n/).findIndex((line) => {
+    if (holdsKey(line)) return true;
+    return [...line.matchAll(SAID)].some(([, , value = ""]) => !isReference(value) && /[0-9]/.test(value) && /[A-Za-z]/.test(value));
+  });
+  return at < 0 ? null : at + 1;
+}
+
+const HIDDEN = "[hidden, it looks like a key]";
+
+/** The last net before something is shown: takes out whatever still looks like a key. */
+export function hideKeys(text: string): string {
+  let shown = text.replace(LOGIN_IN_URL, (all, login: string) => (isReference(login) ? all : all.replace(login, HIDDEN)));
+  for (const pattern of PREFIXES) shown = shown.replace(new RegExp(pattern.source, "g"), HIDDEN);
+  shown = shown.replace(NAMED, (all, value: string) => (!isReference(value) && /[0-9]/.test(value) && /[A-Za-z]/.test(value) ? all.replace(value, HIDDEN) : all));
+  return shown.replace(LONG, (piece) => (looksRandom(piece) ? HIDDEN : piece));
+}

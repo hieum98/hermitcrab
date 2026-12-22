@@ -59,3 +59,10 @@ Verdict: all fixed as task T17, tests first. For H4: a fact now carries the head
 - Decided: `push`, `pull` and `port` stop when `CLAUDE_CONFIG_DIR` or `CODEX_HOME` point to another folder, because this version only knows the usual ones.
 - Decided: `undo` shows the files and asks, like `pull`. Without a terminal it only reports.
 - Decided: no `settings.json` yet. Nothing in this feature can be set.
+- Locked-test change: `cli-codes.test.ts`, the helper `inTerminal` now starts the program with `exec`. Without it a shell stands between the terminal and the program, and after Ctrl-C that shell reports 130, whatever exit code the program gives. The assertion (exit code 2) stays.
+- Found by that test: an Enter right after Ctrl-C was taken as an answer. Fixed.
+- Found by a test: removing a skill left its empty folder in Codex. `apply` now removes folders it emptied, down to the skill's own.
+- Found by the cut-off test: facts of the same day stood in a random order in `AGENTS.md`, since only their random id settled it. They now keep the order of the user's own files.
+- Decided: a fact that was edited here and in the store is asked about, like a file. A fact edited only in the store isn't set back by the old line in Claude Code's file.
+- Known limits: a file wrongly taken for one with a key can't be let through yet. Backups in `runs/` are kept for good.
+- Checked: a port was killed before each of its writes to the home folder. Each time the next run ended with the same files and the same store as an undisturbed one.

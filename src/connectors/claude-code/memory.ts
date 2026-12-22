@@ -20,7 +20,7 @@ export async function collectMemory(realHome: string, today: string): Promise<Me
   const root = join(realHome, ".claude/projects");
   const memory: Memory = { found: [], leftOut: [], wasRead: () => false };
   const unread = new Set<string>();
-  memory.wasRead = (source) => source.ai === AI && source.ref.startsWith("projects/") && !unread.has("") && !unread.has(source.ref.split("/")[1] ?? "") && !unread.has(source.ref.replace(/#\d+$/, ""));
+  memory.wasRead = (source) => source.ai === AI && source.ref.startsWith("projects/") && !unread.has("") && !unread.has(source.ref.split("/")[1] ?? "") && !unread.has(source.ref.replace(/#\d+$/, "")) && !unread.has(source.ref);
 
   const settings = decodeExactly((await readOrNull(join(realHome, ".claude/settings.json")).catch(() => null)) ?? new Uint8Array());
   if (settings?.includes('"autoMemoryDirectory"')) memory.leftOut.push({ item: "memory", reason: "Your settings keep memory in another folder (autoMemoryDirectory). Hermitcrab doesn't read that yet." });
@@ -65,6 +65,7 @@ export async function collectMemory(realHome: string, today: string): Promise<Me
       const about = type === "user" || type === "feedback";
       passages(body, path === "MEMORY.md").forEach(({ text: passage, under }, n) => {
         if (noteHoldsKey(under ? `${under}: ${passage}` : passage)) {
+          unread.add(`${ref}#${n}`); // held back isn't removed
           memory.leftOut.push({ item: `memory of ${project}: ${path}, item ${n + 1}`, reason: "It looks like it holds a key, so it was held back." });
           return;
         }

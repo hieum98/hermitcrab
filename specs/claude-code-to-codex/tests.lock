@@ -3,9 +3,10 @@
 5b547faa4fa7b6a30898fa2065e0382d46033f14124d0e32d325cb4c17c7d296  test/claude-code-to-codex/apply.test.ts
 422e700cf3f987412c406242d61d59b6c2edd2958d84c440beb016a8b38818e1  test/claude-code-to-codex/chatgpt-foxpack.test.ts
 f80890138fc8f5446cf47e29675d65c989675498ea7d8dfd410b3ac528b003a6  test/claude-code-to-codex/chatgpt.test.ts
-243f4925cdd7b666af6cda43cc73828c47bba4020f5372085d51961cd4c1b5a4  test/claude-code-to-codex/cli-codes.test.ts
+6f1775514ab88a188f7cd5261548ab23d0e6efbd0f4496e8e4c9e9aa7b005d9b  test/claude-code-to-codex/cli-codes.test.ts
 22850218c139993cb9b1feeb4ab646addf74ace5dd86f84160c6f4c2adff79e2  test/claude-code-to-codex/cli-cut-off.test.ts
 7f75064ed83a88cf9d573dd400226a17001cea470e0b58168493e0a3d75c4cdc  test/claude-code-to-codex/cli-keys.test.ts
+4f73a1c2d0b3c72b9a95ce7a7f2fb80e86914438519a4835b9f08570ba849f67  test/claude-code-to-codex/cli-more.test.ts
 ca8ec389805539d0018eca559d349df180f355491253d33e329cbcfdad76e9d7  test/claude-code-to-codex/cli-packed.test.ts
 77f197e2ebb4533f74650b0a710d096fb8ab64fab327a9af0200a7c2d50881fc  test/claude-code-to-codex/cli-pull.test.ts
 a5a14565d0f9d471dcbede2d910e0a916e25992cdf6bad591164b0ee86c0c6fa  test/claude-code-to-codex/cli-push.test.ts

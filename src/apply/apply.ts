@@ -123,6 +123,10 @@ export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite
       if (change.after) await put(item.real, change.after, mode);
       else await rm(item.real);
     }
+    // A removed skill shouldn't leave its empty folders behind. The folder that holds all skills stays.
+    for (const { change, item } of work.filter((w) => !w.change.after)) {
+      for (let [at, depth] = [dirname(item.real), change.path.split("/").length - 1]; depth > 2; [at, depth] = [dirname(at), depth - 1]) if (!(await rmdir(at).then(() => true, () => false))) break;
+    }
     const next = { ...written };
     for (const { path, after } of manifest.items) {
       if (after) next[path] = after;
@@ -203,9 +207,20 @@ async function runs(machine: string): Promise<{ folder: string; manifest: Manife
   return out;
 }
 
+const latest = async (places: Places) => (await runs(places.machine)).filter((run) => run.manifest.state === "done" && run.manifest.home === places.home).at(-1);
+
+/** What undo would put back: the files of the last run that wasn't undone yet. Null when there's none. */
+export async function lastRun(places: Places): Promise<{ time: string; files: string[] } | null> {
+  const last = await latest(places);
+  return last ? { time: last.manifest.time, files: last.manifest.items.map((item) => item.path) } : null;
+}
+
+/** Whether a run was cut off and not put back yet. */
+export const wasCutOff = async (places: Places): Promise<boolean> => (await runs(places.machine)).some((run) => run.manifest.state === "applying" && run.manifest.home === places.home);
+
 /** Undoes the last run that wasn't undone yet. Null when there's none. */
 export async function undoLast(places: Places): Promise<{ restored: string[]; skipped: string[] } | null> {
-  const last = (await runs(places.machine)).filter((run) => run.manifest.state === "done" && run.manifest.home === places.home).at(-1);
+  const last = await latest(places);
   return last ? putBack(last.folder, last.manifest, places.machine, "undone") : null;
 }
 

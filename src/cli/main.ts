@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
-import { Command } from "commander";
+import { homedir } from "node:os";
+import { run } from "./run.ts";
+import { terminal } from "./terminal.ts";
 
-const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
-
-new Command("hermitcrab").description("Move your AI setup and memory from one AI to another.").version(version).parse();
+process.exitCode = await run(process.argv.slice(2), { home: homedir(), env: process.env, platform: process.platform, now: new Date(), terminal: terminal(process.stdin, process.stdout) });

@@ -16,7 +16,7 @@ const alone = (dir: string, command: string) =>
 /** Runs it in a real terminal, and presses a key each time it asks something. */
 const inTerminal = (dir: string, command: string, keys: string[]) =>
   new Promise<{ code: number | null; out: string }>((resolve) => {
-    const child = spawn("script", ["-qefc", `"${process.execPath}" "${main}" ${command}`, "/dev/null"], { env: env(dir), cwd: dir });
+    const child = spawn("script", ["-qefc", `exec "${process.execPath}" "${main}" ${command}`, "/dev/null"], { env: env(dir), cwd: dir });
     let out = "";
     let answered = 0;
     child.stdout.on("data", (data: Buffer) => {

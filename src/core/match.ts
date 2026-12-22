@@ -52,7 +52,7 @@ export interface Matched {
 }
 
 /** What a fact says, with the heading that belongs to it. */
-const say = (fact: Pick<Fact, "text" | "under">) => (fact.under ? `${fact.under}: ${fact.text}` : fact.text);
+export const say = (fact: Pick<Fact, "text" | "under">) => (fact.under ? `${fact.under}: ${fact.text}` : fact.text);
 
 const fileOf = (ref: string) => ref.replace(/#[^#]*$/, "");
 

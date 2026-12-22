@@ -25,7 +25,7 @@
 - [x] T17. Fix the reviewer's flags H1 to H12, tests first. 7357a5d1801ef513e82a2ca1149618638bb5fd24
 
 ## Milestone 4
-- [x] T18. Tests for R27 to R33; see them fail; lock.
+- [x] T18. Tests for R27 to R33; see them fail; lock. 026eda8d8b5ec9de0c22e458aa82801607883386
 - [ ] T19. State, naming and showing changes, the terminal. (R27, R31)
 - [ ] T20. `push`: compare, ask, hold back keys, save. (R27, R31, R32)
 - [ ] T21. `pull`, `port`, `status`, `undo`. (R28 to R31, R33)

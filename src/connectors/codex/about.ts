@@ -10,7 +10,13 @@ const size = (text: string) => new TextEncoder().encode(text).length + (text.mat
 /** A fact as one bullet, however many lines it has. The words stay as they are. */
 const bullet = (fact: Fact) => `- ${fact.under ? `${fact.under}: ` : ""}${fact.text.trim().replace(/\r?\n/g, "\n").replace(/\n(?!\n|$)/g, "\n  ")}\n`;
 const RANK: Partial<Record<Fact["kind"], number>> = { instruction: 0, preference: 1 };
-const newestFirst = (a: Fact, b: Fact) => (a.updated === b.updated ? (a.id < b.id ? -1 : 1) : a.updated > b.updated ? -1 : 1);
+/** Of the same day: in the order they stand in the user's own files. */
+const place = (fact: Fact) => (fact.sources[0]?.ref ?? "").replace(/#(\d+)$/, (_, n: string) => `#${n.padStart(6, "0")}`);
+const newestFirst = (a: Fact, b: Fact) => {
+  if (a.updated !== b.updated) return a.updated > b.updated ? -1 : 1;
+  const [x, y] = [place(a), place(b)];
+  return x === y ? (a.id < b.id ? -1 : 1) : x < y ? -1 : 1;
+};
 
 const FILES: { name: string; title: string; says: string; kinds: Fact["kind"][] }[] = [
   { name: "preferences.md", title: "How the user wants things done", says: "more on how the user wants things done", kinds: ["instruction", "preference"] },

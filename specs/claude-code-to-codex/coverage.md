@@ -39,3 +39,16 @@ Review tests: `review-1` (42), across R1 to R13.
 | R26 | `about` (2) | pass |
 
 Review tests: `review-3` (33), across R19, R20, R23, R24, R26 and R32.
+
+## Milestone 4
+| R | Tests | Result |
+|---|---|---|
+| R27 | `cli-push` (16), `cli-more` (2) | pass |
+| R28 | `cli-pull` (5) | pass |
+| R29 | `cli-pull` (4), `cli-packed` (1), with the real Codex twice | pass |
+| R30 | `cli-pull` (5) | pass |
+| R31 | `cli-codes` (8), four with the real program, two of those in a real terminal | pass |
+| R32 | `cli-keys` (5, one with 20 planted keys in 4 random sets), `cli-more` (2) | pass |
+| R33 | `cli-cut-off` (2, one stops the run at every write) | pass |
+
+All tests: 379 pass. Lines covered: 96.8%. `terminal.ts` and `main.ts` run as a separate program in the tests, so the count doesn't see them.
