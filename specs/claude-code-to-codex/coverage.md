@@ -54,3 +54,5 @@ Review tests: `review-3` (33), across R19, R20, R23, R24, R26 and R32.
 Review tests: `review-4` (62) and `cli-cut-off-more` (2), across R18, R24, R26 to R33 and D7; `review-5` (26), with one that makes random edits over many runs.
 
 All tests: 469 pass. Lines covered: 96.8%. `terminal.ts` and `main.ts` run as a separate program in the tests, so the count doesn't see them.
+
+Converge, all milestones: every step of the core map exists, and nothing in `src/` stands outside it. Two departures from the core idea's sketch, both logged: MCP servers for Codex are written by hand, and what this computer agreed on is kept beside the store.

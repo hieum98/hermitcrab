@@ -30,4 +30,5 @@
 - [x] T20. `push`: compare, ask, hold back keys, save. (R27, R31, R32) 7ed487f8bb2e9ae4aadd9c76f995df4c8a2a9304
 - [x] T21. `pull`, `port`, `status`, `undo`. (R28 to R31, R33) 7ed487f8bb2e9ae4aadd9c76f995df4c8a2a9304
 - [x] T22. Fix the reviewer's flags I1 to I17, tests first. (R27 to R33) 460c45f80252c22d9f3353d3dbef221e6899faad
-- [ ] T23. Fix the second reviewer's flags J1 to J13, tests first: memory is compared line by line. (R20, R27, R30, R32, R33)
+- [x] T23. Fix the second reviewer's flags J1 to J13, tests first: memory is compared line by line. (R20, R27, R30, R32, R33) bdb19c2d7c32e033c1d9c59827c775cf5ceeaf2b
+- [x] T24. The packet, `review.md`. 9a485b64df6a78ac6528cb218fd5958e39290dca
