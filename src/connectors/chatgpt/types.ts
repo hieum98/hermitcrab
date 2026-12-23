@@ -28,7 +28,7 @@ export interface ChatExport {
   instructions: { about: string[]; answers: string[] };
   /** Chats that couldn't be read. */
   skipped: number;
-  /** Chats that came back without their start, or with a very long message cut. */
+  /** Chats that came back without their start. */
   shortened: string[];
 }
 

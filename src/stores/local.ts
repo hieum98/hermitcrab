@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { say, tidy } from "../core/match.ts";
 import { mergeSetup, sameEntry } from "../core/merge.ts";
 import { joinServers, splitServers } from "../core/servers.ts";
-import type { Contents, Fact, KeyRef, Store, Version } from "../core/types.ts";
+import { keyOf } from "../core/fixes.ts";
+import type { Contents, Fact, Fix, KeyRef, Store, Version } from "../core/types.ts";
 import { combineText } from "../machine/combine.ts";
 import { SnapshotFolder, type Half } from "./snapshots.ts";
 
@@ -23,12 +24,14 @@ export function localStore(folder: string): Store {
       return other && other !== fact && other.text !== fact.text ? [[other, fact]] : [];
     });
     const factClashes = [...general.factClashes, ...personal.factClashes, ...moved];
+    const fixes = joinFixes(general.half.fixes, personal.half.fixes);
     return {
       setup: general.half.files,
       keys: general.half.keys,
       facts: [...facts.values()].sort((a, b) => (a.id < b.id ? -1 : 1)),
       clashes: general.clashes,
       ...(factClashes.length > 0 && { factClashes }),
+      ...(fixes.length > 0 && { fixes }),
       version,
     };
   };
@@ -41,8 +44,8 @@ export function localStore(folder: string): Store {
     readAt: contents,
     async write(next, basedOn) {
       const facts = [...next.facts].sort((a, b) => (a.id < b.id ? -1 : 1));
-      const general: Half = { files: next.setup, keys: next.keys, facts: facts.filter(isGeneral) };
-      const personal: Half = { files: new Map(), keys: [], facts: facts.filter((fact) => !isGeneral(fact)) };
+      const general: Half = { files: next.setup, keys: next.keys, facts: facts.filter(isGeneral), fixes: joinFixes(next.fixes).filter((fix) => !isPersonal(fix)) };
+      const personal: Half = { files: new Map(), keys: [], facts: facts.filter((fact) => !isGeneral(fact)), fixes: joinFixes(next.fixes).filter(isPersonal) };
       await mkdir(folder, { recursive: true, mode: 0o700 });
       await chmod(folder, 0o700);
       // The personal half first, so a crash in between can't leave a personal fact only in the general one.
@@ -86,11 +89,26 @@ async function joined(folder: SnapshotFolder, ids: string[]): Promise<Joined | n
     }
     const facts = joinFacts(base?.facts ?? [], older.half.facts, newer.half.facts);
     factClashes.push(...facts.clashes);
-    const half = { files: new Map([...files].sort(([x], [y]) => (x < y ? -1 : 1))), keys: joinKeys(older.half.keys, newer.half.keys), facts: facts.facts };
+    const half = { files: new Map([...files].sort(([x], [y]) => (x < y ? -1 : 1))), keys: joinKeys(older.half.keys, newer.half.keys), facts: facts.facts, fixes: joinFixes(older.half.fixes, newer.half.fixes) };
     nodes = [...nodes.filter((node) => node !== a && node !== b), { half, history: new Set([...a.history, ...b.history]), last: newer.last }];
   }
   const half = nodes[0]?.half ?? { files: new Map(), keys: [], facts: [] };
   return { half: ids.length > 1 ? { ...half, files: new Map([...joinServers(half.files)].sort(([x], [y]) => (x < y ? -1 : 1))) } : half, clashes, factClashes };
+}
+
+/** A fix for a fact holds the fact's own words, so it goes where the fact is. */
+const isPersonal = (fix: Fix) => fix.place.startsWith("fact:");
+
+/** One fix per line. Of two, the later one counts, and on every computer the same one. */
+function joinFixes(...lists: (Fix[] | undefined)[]): Fix[] {
+  const out = new Map<string, Fix>();
+  const rank = (fix: Fix) => `${fix.updated} ${fix.to ?? ""}`;
+  for (const fix of lists.flatMap((list) => list ?? [])) {
+    const key = `${fix.ai}\n${keyOf(fix)}`;
+    const other = out.get(key);
+    if (!other || rank(fix) > rank(other)) out.set(key, fix);
+  }
+  return [...out].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, fix]) => fix);
 }
 
 const joinKeys = (a: KeyRef[], b: KeyRef[]): KeyRef[] => [...new Map([...a, ...b].map((key) => [`${key.name}\n${key.usedBy}`, key])).values()].sort((x, y) => (`${x.name} ${x.usedBy}` < `${y.name} ${y.usedBy}` ? -1 : 1));

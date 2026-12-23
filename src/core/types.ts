@@ -49,7 +49,13 @@ export interface Plan {
 export type Written = Record<string, string>;
 
 /** Where a fact was found. `ref` is the file and the place in it. */
-export const Source = z.object({ ai: z.string(), ref: z.string(), date: z.string() });
+export const Source = z.object({
+  ai: z.string(),
+  ref: z.string(),
+  date: z.string(),
+  /** The user's exact words, for a fact from a chat. */
+  quote: z.string().optional(),
+});
 export type Source = z.infer<typeof Source>;
 
 export const Kind = z.enum(["preference", "fact", "person", "project", "instruction", "note", "lesson"]);
@@ -73,6 +79,19 @@ export const Fact = z.object({
 });
 export type Fact = z.infer<typeof Fact>;
 
+/** What one AI gets in place of a line that doesn't fit it. */
+export const Fix = z.object({
+  ai: z.enum(["codex"]),
+  /** A path in the setup, or "fact:<id>". */
+  place: z.string(),
+  /** The whole line, without the spaces around it. */
+  line: z.string(),
+  /** Null: the user wants it left as it is. */
+  to: z.string().nullable(),
+  updated: z.string(),
+});
+export type Fix = z.infer<typeof Fix>;
+
 /** A fact as it was just collected, before anyone decided about it. */
 export type Found = Pick<Fact, "text" | "under" | "kind" | "scope"> & {
   source: Source;
@@ -93,6 +112,8 @@ export interface Contents {
   clashes: { path: string; versions: (SetupEntry | null)[] }[];
   /** Facts that two computers changed differently. The first version is the one in `facts`. */
   factClashes?: Fact[][];
+  /** Lines that one AI gets in other words. */
+  fixes?: Fix[];
   version: Version;
 }
 
@@ -101,7 +122,7 @@ export interface Store {
   /** The contents as they were at a version, or null when the store doesn't have it. */
   readAt(version: Version): Promise<Contents | null>;
   /** Saves new snapshots on top of `basedOn` and returns their version. Never changes an old one. */
-  write(next: Pick<Contents, "setup" | "keys" | "facts">, basedOn: Version): Promise<Version>;
+  write(next: Pick<Contents, "setup" | "keys" | "facts" | "fixes">, basedOn: Version): Promise<Version>;
 }
 
 /** An error with a message for the user: what happened, whether anything was saved, what to do next. */

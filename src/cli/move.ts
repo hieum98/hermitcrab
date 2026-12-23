@@ -4,6 +4,7 @@ import type { Contents, LeftOut, Plan } from "../core/types.ts";
 import { noteWithKey } from "../guard/scanner.ts";
 import type { Agreed } from "../machine/state.ts";
 import { checkArrived, type Checked } from "./check.ts";
+import { fitter, type Fitter, type Fitted } from "./fit.ts";
 import { keysOf, printOf, showPlan } from "./pull.ts";
 import { gather, type Gathered, type Job } from "./push.ts";
 import { review, showList, type Answers, type Draft } from "./review.ts";
@@ -14,18 +15,50 @@ import { count, reasons } from "./words.ts";
 export const isEmpty = ({ setup, facts, version }: Contents): boolean => setup.size === 0 && facts.length === 0 && version.general.length === 0 && version.personal.length === 0;
 
 const CLOSE = "Nothing was saved or written.";
-const KEY = "That looks like it holds a key, so it wasn't taken. Write it without the key.";
+const HOLDS_KEY = "That looks like it holds a key, so it wasn't taken. Write it without the key.";
+export const refuse = async (words: string) => ((await noteWithKey(words)) ? HOLDS_KEY : null);
 
 interface Move extends Draft {
   contents: Contents;
+  given: Fitted["given"];
   agreed: Agreed | null;
   plan: Plan | null;
-  saved: { setup: number; facts: number; changed: number };
+  saved: Saved;
+  changed: number;
+}
+interface Saved {
+  setup: number;
+  facts: number;
+  changed: number;
+}
+
+export interface What {
+  from?: "claude-code";
+  to?: "codex";
+  /** Only look at lines that don't fit, and bring nothing else up. */
+  onlyFit?: boolean;
+  /** Bring back what the user decided about such lines earlier. */
+  again?: boolean;
+}
+
+/** What a run did, for the report. */
+interface Outcome {
+  contents: Contents;
+  wrote: boolean;
+  plans: Plan[];
+  saved: Saved;
+  /** Lines that Codex got in other words. */
+  changed: number;
+  checked: Checked | null;
+  /** What came of Codex's own reading. */
+  read: string | null;
+  waiting: string[];
+  leftOut: LeftOut[];
 }
 
 /** Collects, saves, writes to Codex, or all of it: everything on one list, one yes, and a report. Returns whether something waits for the user. */
-export async function move(job: Job, { from, to }: { from?: "claude-code"; to?: "codex" }, stored?: Contents): Promise<boolean> {
-  const { home, machine, terminal, dry } = job;
+export async function move(job: Job, { from, to, onlyFit = false, again = false }: What, stored?: Contents): Promise<boolean> {
+  const { terminal, dry } = job;
   const gathered = from ? await gather(job) : undefined;
   if (gathered === null) {
     terminal.say("Two computers changed the same things in your store, and only you can choose. Nothing was saved or written. Run this without --yes.");
@@ -34,62 +67,122 @@ export async function move(job: Job, { from, to }: { from?: "claude-code"; to?: 
   for (const note of gathered?.notes ?? []) terminal.say(note);
   const waiting: string[] = [];
   const settled = await settle(gathered, job, waiting);
+  const fit = to ? fitter(job, again) : null;
 
   const make = async (answers: Answers): Promise<Move> => {
     const got = await gathered?.draft(settled, answers);
-    const contents = got?.contents ?? (stored as Contents);
-    const plan = to && !isEmpty(contents) ? await planCodex({ files: contents.setup, keys: contents.keys, leftOut: [] }, home, await readWritten(machine), contents.facts) : null;
-    const decisions = got?.decisions ?? [];
-    const writes = plan !== null && plan.changes.length > 0;
-    return {
-      decisions, contents, plan, agreed: got?.agreed ?? null, saved: got?.saved ?? { setup: 0, facts: 0, changed: 0 },
-      print: plan ? printOf(plan) : "none",
-      question: decisions.length > 0 ? `Save ${writes ? "this, and write it to Codex" : "all of this"}? To change a line, type its number.` : `Write these ${count(plan?.changes.length ?? 0, "change")} to Codex?`.replace("these 1 change", "this change"),
-      canSaveOnly: writes && decisions.length > 0,
-      show: () => {},
-    };
+    const collected = got?.contents ?? (stored as Contents);
+    const fitted = fit && !isEmpty(collected) ? await fit.fit(collected, answers) : null;
+    const contents = fitted?.contents ?? collected;
+    const given = fitted?.given ?? contents;
+    return { ...(await draftOf(job, fitted !== null, contents, given, [...(got?.decisions ?? []), ...(fitted?.decisions ?? [])], from ? "" : "- What was left out while collecting: see hermitcrab status")), agreed: got?.agreed ?? null, saved: got?.saved ?? NONE, changed: fitted?.changed ?? 0 };
   };
 
-  // What's shown is worked out before it's shown, so that nothing is said out of order.
-  const shown = async (answers: Answers): Promise<Move> => {
-    const draft = await make(answers);
-    const lines: string[] = [];
-    if (to && !draft.plan) lines.push("Your store is empty, so nothing is written to Codex.");
-    if (draft.plan) await sayPlan(draft.plan, draft.contents, from ? "" : "- What was left out while collecting: see hermitcrab status", { ...job, terminal: { ...terminal, say: (text) => void lines.push(text) } });
-    return { ...draft, show: () => lines.forEach((line) => terminal.say(line)) };
-  };
-
-  const first = await shown(new Map());
-  const open = (gathered?.open ?? false) || (first.plan?.changes.length ?? 0) > 0;
+  const first = await make(new Map());
+  const changes = first.plan?.changes.length ?? 0;
+  // A line that nobody can suggest anything for is only named, unless there's more to decide.
+  const isQuiet = first.decisions.every((d) => d.suggested === "s");
+  const isOpen = (gathered?.open ?? false) || (changes > 0 && !onlyFit) || !isQuiet;
   const missed = reasons(gathered?.leftOut ?? []);
   const sayMissed = () => missed.length > 0 && terminal.say(["\nNot moved:", ...missed].join("\n"));
-  if (dry || (first.decisions.length === 0 && (first.plan?.changes.length ?? 0) === 0)) {
-    showList(first.decisions, new Map(), terminal);
-    sayMissed();
-    first.show();
+  const outcome: Outcome = { contents: first.contents, wrote: false, plans: [], saved: NONE, changed: 0, checked: null, read: null, waiting, leftOut: [] };
+
+  if (dry || (onlyFit ? isQuiet : (isQuiet && changes === 0))) {
+    if (!onlyFit || first.decisions.length > 0) {
+      showList(first.decisions, new Map(), terminal);
+      sayMissed();
+      first.show();
+    }
     if (!dry && gathered && first.agreed) {
-      const wrote = await gathered.save(first.contents, first.agreed);
-      if (wrote) terminal.say("\nSaved to your store on this computer.");
+      if (await gathered.save(first.contents, first.agreed)) terminal.say("\nSaved to your store on this computer.");
       else if (gathered.open) terminal.say("\nNothing was saved.");
     }
-    return dry ? open : waiting.length > 0;
+    if (dry) return isOpen;
+  } else {
+    sayMissed();
+    const { draft, key } = await review(make, terminal, refuse, job.yes, new Map(), first);
+    if (key === "n") {
+      terminal.say(from ? CLOSE : "Nothing was written to Codex.");
+      return false;
+    }
+    outcome.contents = draft.contents;
+    outcome.saved = draft.saved;
+    outcome.leftOut = gathered?.leftOut ?? [];
+    outcome.wrote = gathered && draft.agreed ? await gathered.save(draft.contents, draft.agreed) : await saveFixes(job, draft.contents);
+    if (outcome.wrote) terminal.say("\nSaved to your store on this computer.");
+    else if (gathered?.open) terminal.say("\nNothing was saved.");
+    if (key === "y") await write(job, draft, outcome);
+    else terminal.say("Nothing was written to Codex.");
   }
 
-  sayMissed();
-  const { draft, key } = await review(shown, terminal, async (words) => ((await noteWithKey(words)) ? KEY : null), job.yes);
-  if (key === "n") {
-    terminal.say(from ? CLOSE : "Nothing was written to Codex.");
-    return false;
+  if (fit && job.ai && (onlyFit || (outcome.plans.length > 0 && !(await fit.wasRead(await givenOf(fit, outcome.contents)))))) await secondLook(job, fit, outcome);
+  if (outcome.plans.length > 0) outcome.checked = await checkArrived(job, outcome.contents);
+  if (outcome.wrote || outcome.plans.length > 0) report(job, outcome);
+  else if (outcome.read && onlyFit) terminal.say(outcome.read);
+  return waiting.length > 0 || (outcome.checked?.problems.length ?? 0) > 0;
+}
+
+const NONE: Saved = { setup: 0, facts: 0, changed: 0 };
+const givenOf = async (fit: Fitter, contents: Contents) => (await fit.fit(contents, new Map(), [])).given;
+
+/** What would be written for these contents, and how to show and ask for it. What's shown is worked out first, so that nothing is said out of order. */
+async function draftOf(job: Job, toCodex: boolean, contents: Contents, given: Fitted["given"], decisions: Draft["decisions"], hint: string) {
+  const plan = toCodex ? await planCodex({ files: given.setup, keys: contents.keys, leftOut: [] }, job.home, await readWritten(job.machine), given.facts) : null;
+  const writes = plan !== null && plan.changes.length > 0;
+  const lines: string[] = [];
+  const quietly: Job = { ...job, terminal: { ...job.terminal, say: (text) => void lines.push(text) } };
+  if (plan) await sayPlan(plan, contents, hint, quietly);
+  else if (isEmpty(contents)) lines.push("Your store is empty, so nothing is written to Codex.");
+  return {
+    decisions, contents, given, plan,
+    print: plan ? printOf(plan) : "none",
+    question: decisions.length > 0 ? `Save ${writes ? "this, and write it to Codex" : "all of this"}? To change a line, type its number.` : `Write these ${count(plan?.changes.length ?? 0, "change")} to Codex?`.replace("these 1 change", "this change"),
+    canSaveOnly: writes && decisions.length > 0,
+    show: () => lines.forEach((line) => job.terminal.say(line)),
+  };
+}
+
+async function write(job: Job, { plan, changed }: Pick<Move, "plan" | "changed">, outcome: Outcome): Promise<void> {
+  outcome.changed += changed;
+  if (!plan || plan.changes.length === 0) return;
+  await applyPlan(plan, { home: job.home, machine: job.machine });
+  outcome.plans.push(plan);
+  outcome.leftOut = [...outcome.leftOut, ...plan.leftOut];
+}
+
+/** Saves what the user decided about lines that don't fit. Returns whether that was new. */
+async function saveFixes(job: Job, contents: Contents): Promise<boolean> {
+  const now = await job.store.read();
+  const sorted = (fixes: Contents["fixes"]) => JSON.stringify((fixes ?? []).map((fix) => [fix.place, fix.line, fix.to]).sort());
+  if (sorted(now.fixes) === sorted(contents.fixes)) return false;
+  await job.store.write(contents, now.version);
+  return true;
+}
+
+/** Codex itself reads what it was given. What it finds is a second, short list. */
+async function secondLook(job: Job, fit: Fitter, outcome: Outcome): Promise<void> {
+  const { terminal } = job;
+  terminal.say("\nCodex is reading its new instructions. That can take a minute or two.");
+  const found = await fit.read(outcome.contents);
+  if (typeof found === "string") {
+    outcome.read = found;
+    return;
   }
-  const wrote = gathered && draft.agreed ? await gathered.save(draft.contents, draft.agreed) : false;
-  if (wrote) terminal.say("\nSaved to your store on this computer.");
-  else if (gathered?.open) terminal.say("\nNothing was saved.");
-  const plan = key === "y" && draft.plan && draft.plan.changes.length > 0 ? draft.plan : null;
-  if (plan) await applyPlan(plan, { home, machine });
-  else if (draft.canSaveOnly) terminal.say("Nothing was written to Codex.");
-  const checked = plan ? await checkArrived(job, draft.contents) : null;
-  if (wrote || plan) report(job, draft, { wrote, plan, checked, waiting, leftOut: [...(gathered?.leftOut ?? []), ...(plan?.leftOut ?? [])] });
-  return waiting.length > 0 || (checked?.problems.length ?? 0) > 0;
+  outcome.read = found.length === 0 ? "Codex read them, and named no line it can't follow." : `Codex named ${count(found.length, "line")} it can't follow as written.`;
+  if (found.length > 0 && job.yes) outcome.waiting.push(`Codex named ${count(found.length, "line")} it can't follow as written. To choose what it gets instead: hermitcrab check`);
+  if (found.length > 0 && !job.yes) {
+    const make = async (answers: Answers): Promise<Move> => {
+      const fitted = await fit.fit(outcome.contents, answers, found);
+      return { ...(await draftOf(job, true, fitted.contents, fitted.given, fitted.decisions, "")), agreed: null, saved: NONE, changed: fitted.changed };
+    };
+    const { draft, key } = await review(make, terminal, refuse, false);
+    if (key !== "n") {
+      outcome.contents = draft.contents;
+      outcome.wrote = (await saveFixes(job, draft.contents)) || outcome.wrote;
+      if (key === "y") await write(job, draft, outcome);
+    }
+  }
+  await fit.remember(await givenOf(fit, outcome.contents));
 }
 
 /** Asks what has no good suggestion, before the list. */
@@ -119,21 +212,22 @@ async function sayPlan(plan: Plan, contents: Contents, hint: string, job: Job): 
 }
 
 /** What came of the run, in a few lines. */
-function report({ terminal, env }: Job, { contents, saved }: Move, { wrote, plan, checked, waiting, leftOut }: { wrote: boolean; plan: Plan | null; checked: Checked | null; waiting: string[]; leftOut: LeftOut[] }): void {
+function report({ terminal, env }: Job, { contents, saved, wrote, plans, checked, read, changed, waiting, leftOut }: Outcome): void {
   const parts = [saved.setup > 0 ? count(saved.setup, "part of your setup", "parts of your setup") : "", saved.facts > 0 ? count(saved.facts, "fact") : "", saved.changed > 0 ? count(saved.changed, "change") : ""].filter(Boolean);
-  const needs = [
-    ...(checked?.problems ?? []),
-    ...(plan && !checked?.ran ? keysOf(plan, contents).filter((key) => !env[key.name]).map((key) => `Set ${key.name} in the shell that starts Codex. The server ${key.usedBy} needs it.`) : []),
-    ...waiting,
-  ];
+  const unset = checked?.ran ? [] : plans.flatMap((plan) => keysOf(plan, contents)).filter((key) => !env[key.name]);
+  const needs = [...new Set([...(checked?.problems ?? []), ...unset.map((key) => `Set ${key.name} in the shell that starts Codex. The server ${key.usedBy} needs it.`), ...waiting])];
   const lost = reasons(leftOut).length;
+  const files = new Set(plans.flatMap((plan) => plan.changes.map((change) => change.path))).size;
+  const line = (name: string, text: string) => `  ${`${name}:`.padEnd(19)}${text}`;
   terminal.say([
     "\nReport",
-    ...(wrote ? [`  Moved:             ${parts.join(", ") || "your choices"}, saved in your store`] : []),
-    ...(plan ? [`  Written to Codex:  ${count(plan.changes.length, "file")}`] : []),
-    ...(checked ? [`  ${checked.ran ? "Checked:    " : "Not checked:"}       ${checked.summary}`, ...checked.notes.map((note) => `    - ${note}`)] : []),
-    ...(lost > 0 ? [`  Not moved:         ${count(lost, "thing")}, listed above`] : []),
-    needs.length > 0 ? `  Needs you:\n${needs.map((need) => `    - ${need}`).join("\n")}` : "  Needs you:         nothing",
-    ...(plan ? ["  To take back what was written: hermitcrab undo"] : []),
+    ...(wrote ? [line("Moved", `${parts.join(", ") || "your choices"}, saved in your store`)] : []),
+    ...(files > 0 ? [line("Written to Codex", count(files, "file"))] : []),
+    ...(changed > 0 ? [line("Changed for Codex", `${count(changed, "line")}. Claude Code keeps its own.`)] : []),
+    ...(checked ? [line(checked.ran ? "Checked" : "Not checked", checked.summary), ...checked.notes.map((note) => `    - ${note}`)] : []),
+    ...(read ? [line("Read by Codex", read)] : []),
+    ...(lost > 0 ? [line("Not moved", `${count(lost, "thing")}, listed above`)] : []),
+    needs.length > 0 ? `  Needs you:\n${needs.map((need) => `    - ${need}`).join("\n")}` : line("Needs you", "nothing"),
+    ...(plans.length > 0 ? [`  To take back what was written: hermitcrab undo${plans.length > 1 ? ", twice" : ""}`] : []),
   ].join("\n"));
 }

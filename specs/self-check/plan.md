@@ -1,4 +1,4 @@
-<!-- from: spec.md@f10ca628 core.md@9ffd184d brief.md@9a468a97 -->
+<!-- from: spec.md@3905db2b core.md@9ffd184d brief.md@9a468a97 -->
 # Plan: Codex checks itself after a sync
 
 No new packages. Built on `claude-code-to-codex`; its plan and invariants still hold.

@@ -8,6 +8,7 @@ Hieu, 2026-12-22, approving both parts: "Build both but I think somehow we shoul
 - A1. The user downloads the export themselves. OpenAI says it can take up to 7 days.
 - A2. Made-up exports only. No real one has been read yet, so its exact shape is confirmed only when Hieu tries it.
 - A3. Nobody offers a program a way into Claude's memory: Claude Code only downloads skills from the account, and memory import is a paste. But a documented link opens Claude's desktop app with a message already filled in, up to about 14,000 characters, or a Cowork session with files attached. Neither is sent by itself.
+- A6. Tried on 2026-12-22 against a stand-in for the model: Claude Code 2.1.356 with `--tools ""` offers the model no tool at all, and Codex 0.179.0 with its tools switched off offers no shell and no network.
 - A5. ChatGPT gives its data only as an export that the user asks for. No way for a program was found, and OpenAI's terms bar pulling it out automatically.
 - A4. Claude's help page calls memory import experimental and says Claude may not keep personal details that aren't about work.
 
@@ -29,13 +30,14 @@ What ChatGPT learned about a person over the years works in Claude, after one re
 - R7. WHEN the AI returns a fact, THE SYSTEM SHALL drop it unless its quote, of at least 8 characters, is in the user's own words in that chat.
   - Property: every fact shown has a quote that can be found in the export.
 - R8. WHEN facts are shown, THE SYSTEM SHALL show them in the one list, each with its quote, the chat's title and date. Suggested: keep. Others: own words, never, later. Facts about health, money, belief or other people come last, are suggested as "skip" and are kept only one by one.
-- R9. WHEN a fact is already known, THE SYSTEM SHALL add the source instead of a double. A rejected fact never comes back. One that contradicts a known fact is shown next to it.
+- R9. WHEN a fact is already known, THE SYSTEM SHALL add the source instead of a double. A rejected fact never comes back. One that's close to a saved or a newer one is shown next to it, and suggested as "keep the other one".
+- R16. WHEN `hermitcrab port --from chatgpt --to claude-app` runs, THE SYSTEM SHALL do R1 to R9 and R11 in one go, with one yes for the list.
 - R10. IF the AI stops halfway, THE SYSTEM SHALL keep the finished part and go on from there next time.
 
 ### Milestone 2: into Claude
 - R11. WHEN `hermitcrab pull --to claude-app` runs, THE SYSTEM SHALL open Claude's desktop app with a message that asks Claude to remember the accepted facts, filled in and ready to send. The user presses Send. On later runs the message holds only what to add, change or remove.
   - too long for one message -> several, one after the other. No fact is cut.
-  - no desktop app -> the text for Claude's memory import is on the clipboard, one line each as `[date] - fact`, and Claude's page opens. That's one paste.
+  - no desktop app -> the same message is on the clipboard and Claude's page opens. That's one paste.
   - `--file` writes the text to a file instead, for doing it by hand.
 - R12. WHEN chats are picked with `hermitcrab chats`, THE SYSTEM SHALL write each as one readable file, whole, both sides, keys removed, and open Claude's desktop app with the files attached. `--file` only writes them.
 - R13. THE SYSTEM SHALL have the message also ask Claude to write back what it now remembers. WHEN the user copies that answer and presses Enter, or a memory export stands in Downloads, `hermitcrab check --of claude-app` SHALL list which facts arrived, which didn't and which read differently. This is the self-check for a place no program can look into.
@@ -44,7 +46,7 @@ What ChatGPT learned about a person over the years works in Claude, after one re
 
 ## Constraints
 - C1. No chat text is saved in the store, only accepted facts with their quote and date. Chats stay in the export file.
-- C2. Exports up to 1 GB. Above that it asks first and says how much memory it needs.
+- C2. Exports up to 1 GB. Above that it stops and says so.
 - C3. The user's own subscription does the reading. No API key and no extra cost, but it uses their plan's limits.
 
 ## Out of scope
@@ -62,4 +64,10 @@ Decided by the agent, open to Hieu's veto:
 - Chats become facts. Whole chats come along only when picked, as files.
 - Old Claude Code conversations into Codex are left out: Codex's own import brings the last 30 days, and session-migrate does the rest.
 - The AI that will get the facts does the reading: Claude Code for Claude, Codex if Claude Code isn't there.
-- Newest chats first, 200 chats in a run, and it says how many are left.
+- Without the desktop app it's the same message, not Claude's memory import: the import can only add, and can't answer for the check.
+- Of a message longer than 8,000 characters, which is most likely a pasted file, the AI reads the first and the last 4,000. The question before says so.
+- Chats an AI reads aren't also searched with the text rules. Those are for when no AI is there, or the user says no.
+- A pet isn't "other people".
+- Newest chats first. Above 200, the user picks all or the newest 200; `--yes` takes 200. It says how many are left.
+- Claude Code reads with its Sonnet model and Codex with its everyday one, since this is simple work and there can be a lot of it.
+- Where the clipboard or the desktop can't be reached, as over SSH, the text goes to a file and the answer is pasted into the terminal.

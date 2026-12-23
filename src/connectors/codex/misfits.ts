@@ -1,0 +1,146 @@
+import type { Contents } from "../../core/types.ts";
+import { factPlace } from "../../core/fixes.ts";
+import { decode, splitFrontmatter } from "../files.ts";
+import { pickModels, type Model } from "./models.ts";
+
+/** A line that Codex can't follow as it's written. */
+export interface Misfit {
+  /** A path in the setup, or "fact:<id>". */
+  place: string;
+  /** The whole line, without the spaces around it. */
+  line: string;
+  why: string;
+  /** What Codex could get instead, the best first. */
+  fixes: { label: string; to: string }[];
+  /** Whether the user can write a fix of their own. */
+  canWrite: boolean;
+  /** Codex found it, not a fixed rule. */
+  byCodex?: true;
+}
+
+const FAMILY = "sonnet|opus|haiku|fable";
+const VERSION = String.raw`(?:[ -]\d+(?:[.-]\d+)*)?`;
+/** A Claude model, in a place where a poem or a piece of music can't be meant. */
+const MODELS = [
+  new RegExp(String.raw`\bclaude-(${FAMILY})[\w.-]*\w`, "gi"),
+  new RegExp(String.raw`\bclaude (${FAMILY})\b${VERSION}`, "gi"),
+  new RegExp(String.raw`\b(${FAMILY}) \d+(?:\.\d+)?\b`, "gi"),
+  new RegExp(String.raw`\b(${FAMILY})(?=(?:[ -]based)? (?:sub-?agents?|agents?|models?|helpers?|workers?)\b)`, "gi"),
+  new RegExp(String.raw`(?<=\bmodel(?: is|:|=)? ?["'\x60]?)(${FAMILY})\b`, "gi"),
+  new RegExp(String.raw`(?<=\b(?:use|using|via|with|switch to|to|by|through|on|let|ask|have|prefer) )(${FAMILY})\b(?! (?:poems?|poetry|dei)\b)`, "gi"),
+  // With a capital inside a sentence, it's the name of the model.
+  /(?<=[a-z,;:] )(?<!\b(?:an?|the|magnum|my|this|his|her|their) )(Sonnet|Opus|Haiku|Fable)\b(?! (?:poems?|poetry|Dei)\b)/g,
+];
+/** A program's own model is that program's business. */
+const PROGRAM = /\b(?:API|SDK|endpoint|pricing)\b/;
+
+type Swap = { find: RegExp; to: string | null; why: string };
+const tool = (name: string, to: string | null, what = `\`${name}\``): Swap => ({ find: new RegExp(String.raw`\b(?:the )?\x60?${name}\x60?(?: tool)?\b\x60?`, "g"), to, why: `${what} is a tool of Claude Code. Codex doesn't have it.` });
+const TOOLS: Swap[] = [
+  tool("WebSearch", "web search"), tool("WebFetch", "web search"), tool("TodoWrite", "a written plan"), tool("MultiEdit", "`apply_patch`"), tool("AskUserQuestion", "the `request_user_input_async` tool"),
+  { find: /\bthe `?(?:Task|Agent)`? tool\b/g, to: "the `spawn_agent` tool", why: "The tool that starts a helper has another name in Codex." },
+  ...["ExitPlanMode", "EnterPlanMode", "NotebookEdit", "BashOutput", "KillShell", "SlashCommand", "TaskCreate", "TaskUpdate", "TaskList", "ToolSearch"].map((name) => tool(name, null)),
+];
+const COMMANDS: Record<string, string | null> = { memory: "/memories", plugin: "/plugins", cost: "/usage", context: "/status", rewind: null, "add-dir": null, "output-style": null };
+const COMMAND = new RegExp(String.raw`(?<=\b(?:run|use|type|with|via|call|check|do) (?:the )?\x60?)\/(${Object.keys(COMMANDS).join("|")})(?![\w/.-])`, "gi");
+
+/** Finds lines that name something only Claude Code has. Uses no AI. `models` is null when nobody knows what Codex has. */
+export function findMisfits(contents: Pick<Contents, "setup" | "facts">, models: Model[] | null, hasClaude: boolean): Misfit[] {
+  const found = new Map<string, Misfit>();
+  const paths = pathsFor(contents.setup);
+  const look = (place: string, text: string) => {
+    let fence = "";
+    for (const raw of text.split("\n")) {
+      const line = raw.trim();
+      const mark = /^(`{3,}|~{3,})/.exec(line)?.[1];
+      if (mark && (!fence || line === mark)) fence = fence ? "" : mark;
+      if (!line || fence || mark || found.has(`${place}\n${line}`)) continue;
+      const misfit = judge(line, models, hasClaude, paths);
+      if (misfit) found.set(`${place}\n${line}`, { place, line, canWrite: true, ...misfit });
+    }
+  };
+  for (const [path, entry] of contents.setup) {
+    if (!path.endsWith(".md")) continue;
+    const { data, body } = splitFrontmatter(decode(entry.bytes));
+    if (path.startsWith("subagents/")) {
+      const model = (data.claudecode as { model?: unknown } | undefined)?.model;
+      const name = new RegExp(`(${FAMILY})`, "i").exec(String(model ?? ""))?.[1];
+      const line = `model: ${String(model)}`;
+      if (name) found.set(`${path}\n${line}`, { place: path, line, canWrite: false, why: "Codex doesn't have this model. Without a fix, this helper uses the model you talk to.", fixes: choices(name, models).map((to) => ({ label: `use ${to}`, to: `model: ${to}` })) });
+    }
+    look(path, body);
+  }
+  for (const fact of contents.facts) if (fact.status === "active") look(factPlace(fact.id), fact.text);
+  return [...found.values()];
+}
+
+/** Codex's models that come closest to one of Claude's. */
+function choices(name: string, models: Model[] | null): string[] {
+  const { best, everyday, cheap } = pickModels(models ?? []);
+  const order = { opus: [best, everyday], fable: [best, everyday], sonnet: [cheap, everyday], haiku: [cheap] }[name.toLowerCase()] ?? [];
+  return [...new Set(order.filter((m): m is string => m !== undefined))];
+}
+
+function judge(line: string, models: Model[] | null, hasClaude: boolean, paths: [RegExp, string][]): Pick<Misfit, "why" | "fixes"> | null {
+  // Tools, commands and paths have one new name each. A model has several, so its fixes build on that.
+  let text = line;
+  let isKnown = true;
+  const whys: string[] = [];
+  const swap = (find: RegExp, to: string | null | ((match: string) => string | null), why: string) => {
+    if (!new RegExp(find.source, find.flags.replace("g", "")).test(text)) return;
+    whys.push(why);
+    text = text.replace(find, (match) => {
+      const next = typeof to === "function" ? to(match) : to;
+      if (next === null) isKnown = false;
+      return next ?? match;
+    });
+  };
+  for (const { find, to, why } of TOOLS) swap(find, to, why);
+  swap(COMMAND, (match) => COMMANDS[match.slice(1).toLowerCase()] ?? null, "This is a command of Claude Code. Codex has another one, or none.");
+  for (const [find, to] of paths) swap(find, to, "This stands somewhere else in Codex.");
+  if (!line.startsWith("#")) swap(/(?<![/\w.~-])CLAUDE\.md\b/g, "AGENTS.md", "Codex reads AGENTS.md, not CLAUDE.md.");
+
+  const names = PROGRAM.test(line) ? [] : [...new Set(MODELS.flatMap((find) => [...line.matchAll(find)].map((match) => (match[1] ?? "").toLowerCase())))];
+  const plain = isKnown && text !== line ? text : null;
+  if (names.length === 0) return whys.length === 0 ? null : { why: whys.join(" "), fixes: plain ? [{ label: `"${plain}"`, to: plain }] : [] };
+
+  const said = names.map((name) => `${name[0]?.toUpperCase()}${name.slice(1)}`).join(" and ");
+  whys.push(`Codex doesn't have ${said}.`);
+  if (!isKnown) return { why: whys.join(" "), fixes: [] };
+  const fixes: Misfit["fixes"] = [];
+  const options = new Map(names.map((name) => [name, choices(name, models)]));
+  const most = Math.min(2, Math.max(...[...options.values()].map((list) => list.length)));
+  for (let n = 0; n < most; n++) {
+    let to = text;
+    const used = new Set<string>();
+    for (const find of MODELS) to = to.replace(find, (match, name: string, at: number, whole: string) => {
+      const list = options.get(name.toLowerCase()) ?? [];
+      const model = list[n] ?? list[0];
+      if (!model) return match;
+      used.add(model);
+      return whole[at - 1] === "`" ? model : `\`${model}\``;
+    });
+    fixes.push({ label: `use ${[...used].join(" and ")}`, to });
+  }
+  const [only] = names;
+  if (hasClaude && only && names.length === 1) fixes.push({ label: `call ${said} through Claude Code (Codex may ask for network access)`, to: `${text} (${said} isn't in Codex. Run it through Claude Code: \`claude -p --model ${only} "<the task>"\`.)` });
+  return { why: whys.join(" "), fixes };
+}
+
+/** Paths under ~/.claude that Hermitcrab gave another place. */
+function pathsFor(setup: Contents["setup"]): [RegExp, string][] {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const start = String.raw`(?:~|\$HOME)/\.claude/`;
+  const out: [RegExp, string][] = [[new RegExp(String.raw`${start}CLAUDE\.md\b`, "g"), "~/.codex/AGENTS.md"]];
+  const seen = new Set<string>();
+  for (const path of setup.keys()) {
+    const [folder = "", ...rest] = path.split("/");
+    const name = folder === "skills" ? (rest[0] ?? "") : rest.join("/").replace(/\.md$/, "");
+    if (seen.has(`${folder}/${name}`) || path === "rules/CLAUDE.md") continue;
+    seen.add(`${folder}/${name}`);
+    if (folder === "skills") out.push([new RegExp(`${start}skills/${escape(name)}(?![\\w-])`, "g"), `~/.agents/skills/${name}`]);
+    if (folder === "rules") out.push([new RegExp(`${start}rules/${escape(name)}\\.md\\b`, "g"), "~/.codex/AGENTS.md"]);
+    if (folder === "subagents") out.push([new RegExp(`${start}agents/${escape(name)}\\.md\\b`, "g"), `~/.codex/agents/${name}.toml`]);
+  }
+  return out;
+}

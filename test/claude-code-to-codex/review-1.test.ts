@@ -217,9 +217,10 @@ describe("F12: chats that are not plain text", () => {
     expect(got.shortened).toEqual(["chatgpt:m"]);
   });
 
-  it("test_r13_a_cut_message_is_reported", () => {
+  it("test_r13_a_long_message_stays_whole", () => {
     const got = readChatGPTExport(JSON.stringify([{ conversation_id: "l", current_node: "a", mapping: { a: node("a", null, { content_type: "text", parts: ["a".repeat(30_000)] }) } }]));
-    expect(got.shortened).toEqual(["chatgpt:l"]);
+    expect(got.shortened).toEqual([]);
+    expect(got.chats[0]?.messages[0]?.text).toHaveLength(30_000);
   });
 });
 

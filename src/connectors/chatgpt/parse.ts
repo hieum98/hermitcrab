@@ -3,7 +3,7 @@
 // one holds its messages as a tree in `mapping` (edits and regenerations
 // make branches). The branch the user last saw ends at `current_node`, so
 // the parser walks from there up to the root (P3).
-import { MAX_MESSAGE_CHARS, clip, isObject, readJson, str, toIso, type Json } from "./common.ts";
+import { clean, isObject, readJson, str, toIso, type Json } from "./common.ts";
 import { ExportError, type Chat, type ChatExport, type ChatMessage, type SavedMemory } from "./types.ts";
 
 // Content types that hold what a person or the model said. Code, tool
@@ -23,7 +23,7 @@ function toMessage(node: Json): ChatMessage | null {
   // Image and file parts are objects; only text parts are kept.
   // A spoken message is an object too, with its words in `text`.
   const words = parts.flatMap((p) => (typeof p === "string" ? [p] : isObject(p) && p.content_type === "audio_transcription" ? [str(p.text)] : []));
-  const text = clip(words.join("\n"));
+  const text = clean(words.join("\n"));
   if (!text) return null;
   return { id: str(m.id) || str(node.id), role, text, createdAt: toIso(m.create_time) };
 }
@@ -63,7 +63,6 @@ function toConversation(value: unknown, shortened: Set<string>): Chat | null {
     }
     const message = toMessage(node);
     if (message) branch.push(message);
-    if (message?.text.length === MAX_MESSAGE_CHARS + 1) shortened.add(`chatgpt:${id}`);
     cursor = str(node.parent);
   }
   return {
@@ -98,9 +97,9 @@ function notes(item: Json, chatId: string, about: Set<string>, answers: Set<stri
     }
     const context = isObject(m.metadata) ? m.metadata.user_context_message_data : null;
     const aboutUser = isObject(context) ? str(context.about_user_message).trim() : "";
-    if (aboutUser) about.add(clip(aboutUser));
+    if (aboutUser) about.add(clean(aboutUser));
     const howToAnswer = isObject(context) ? str(context.about_model_message).trim() : "";
-    if (howToAnswer) answers.add(clip(howToAnswer));
+    if (howToAnswer) answers.add(clean(howToAnswer));
   }
   return found;
 }

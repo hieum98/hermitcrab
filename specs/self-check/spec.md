@@ -38,7 +38,7 @@ After a sync the user knows that everything arrived, and which lines don't fit C
 - R5. IF an item can't be seen from outside, such as a subagent, THE SYSTEM SHALL say "written, but Codex doesn't show whether it loaded".
 
 ### Milestone 3: does it fit?
-- R6. WHEN what's in Codex names a Claude model, a tool only Claude Code has, a Claude Code command or a path under `~/.claude`, THE SYSTEM SHALL list the line, its file and why it doesn't fit. This part uses no AI.
+- R6. WHEN what's in Codex names a Claude model, a tool only Claude Code has, a Claude Code command, `CLAUDE.md`, or a path under `~/.claude` that has another place in Codex, THE SYSTEM SHALL list the line, its file and why it doesn't fit. This part uses no AI.
   - "Search with a Sonnet subagent" -> listed. "I like sonnets" -> not listed.
   - a subagent with `model: haiku`, which the conversion leaves out -> listed.
 - R7. WHEN Codex is signed in, THE SYSTEM SHALL also ask Codex to read the same text and name lines it can't follow. Codex gets no shell, no network, no servers and no permission to write.
@@ -69,6 +69,8 @@ Decided by the agent, open to Hieu's veto:
 - `--yes` takes fixes from the fixed rules. Codex's own ideas always wait for the user.
 - The yes is a `y`, not a bare Enter, so a key pressed too early accepts nothing.
 - Codex reads again only when its text changed.
+- A path under `~/.claude` that stays where it is, such as a script, isn't listed: Codex can read it there. Code blocks aren't searched, since a model's name in a program is for that program.
+- A line without a known fix is suggested as "leave it".
 - Codex's own cheaper model is offered first, and Sonnet through Claude Code second. The first needs no second sign-in and no network access.
 - Both checks run by themselves after `port` and `pull`. `--no-ai` skips Codex's own reading, which uses one run of the user's Codex plan.
 - Hermitcrab starts the check. A skill for asking inside a Codex chat can come later.

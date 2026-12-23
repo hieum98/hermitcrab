@@ -11,11 +11,23 @@ const SUBJECT = new Set(["i", "the", "user"]);
 const content = (text: string): string[] => words(text).filter((word) => !SUBJECT.has(word));
 
 /** Whether a user should see two texts side by side: nearly the same, or a short text with one word swapped. */
-function areClose(a: string, b: string): number {
-  const [x, y] = [content(a), content(b)];
+const areClose = (a: string, b: string): number => closeness(shapeOf(a), shapeOf(b));
+
+/** A text taken apart once, for comparing it with many. */
+export interface Shape {
+  words: string[];
+  /** With "I" and "the user" in it. */
+  length: number;
+}
+export const shapeOf = (text: string): Shape => ({ words: content(text), length: words(text).length });
+
+/** 1 for the same words, a little less for close ones, and 0 for anything else. */
+export function closeness(a: Shape, b: Shape): number {
+  const [x, y] = [a.words, b.words];
   if (x.length > 0 && x.join(" ") === y.join(" ")) return 1;
-  const share = overlap(x, y);
-  if (words(a).length >= 4 && words(b).length >= 4) return share >= SIMILAR ? share : 0;
+  // An answer below 1 keeps two texts apart, also when the shorter one stands in the longer one as a whole.
+  const share = Math.min(overlap(x, y), 0.99);
+  if (a.length >= 4 && b.length >= 4) return share >= SIMILAR ? share : 0;
   return x.length >= 3 && x.length === y.length && x.filter((word, i) => word !== y[i]).length === 1 ? share : 0;
 }
 

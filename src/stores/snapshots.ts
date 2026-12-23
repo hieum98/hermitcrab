@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { Fact, KeyRef, UserError, type SetupEntry } from "../core/types.ts";
+import { Fact, Fix, KeyRef, UserError, type SetupEntry } from "../core/types.ts";
 import { readJson, writeSafely } from "../machine/folder.ts";
 
 const Snapshot = z.object({
@@ -13,13 +13,15 @@ const Snapshot = z.object({
   files: z.record(z.string(), z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/), executable: z.boolean() })),
   keys: z.array(KeyRef),
   facts: z.array(Fact),
+  /** Left out when there are none, so that a store from before stays valid. */
+  fixes: z.array(Fix).min(1).optional(),
   /** A hash of everything above, so that even one changed letter shows. */
   sum: z.string(),
 });
 type Snapshot = z.infer<typeof Snapshot>;
 
 // Parsed first, so that the order of a record's fields makes no difference.
-const sumOf = ({ format, parents, time, files, keys, facts }: Omit<Snapshot, "sum">) => hash(new TextEncoder().encode(JSON.stringify([format, parents, time, files, keys.map((key) => KeyRef.parse(key)), facts.map((fact) => Fact.parse(fact))])));
+const sumOf = ({ format, parents, time, files, keys, facts, fixes }: Omit<Snapshot, "sum">) => hash(new TextEncoder().encode(JSON.stringify([format, parents, time, files, keys.map((key) => KeyRef.parse(key)), facts.map((fact) => Fact.parse(fact)), ...(fixes ? [fixes.map((fix) => Fix.parse(fix))] : [])])));
 const damaged = (path: string) => new UserError("damaged", `${path} is damaged or missing, so Hermitcrab stopped. Nothing was changed. Put back a good copy of the store's folder.`);
 
 /** What one half of a store holds. */
@@ -27,6 +29,7 @@ export interface Half {
   files: Map<string, SetupEntry>;
   keys: KeyRef[];
   facts: Fact[];
+  fixes?: Fix[];
 }
 
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -95,7 +98,7 @@ export class SnapshotFolder {
       }
       files.set(path, { bytes: new Uint8Array(bytes), executable: entry.executable });
     }
-    return { files, keys: snapshot.keys, facts: snapshot.facts };
+    return { files, keys: snapshot.keys, facts: snapshot.facts, ...(snapshot.fixes && { fixes: snapshot.fixes }) };
   }
 
   /** Adds a snapshot, unless it would say the same as the only one it's based on. */
@@ -105,10 +108,11 @@ export class SnapshotFolder {
       files: Object.fromEntries([...half.files].sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, entry]) => [path, { hash: hash(entry.bytes), executable: entry.executable }])),
       keys: half.keys,
       facts: half.facts,
+      ...(half.fixes?.length && { fixes: half.fixes }),
     };
     const [only, ...more] = parents;
     const old = only && more.length === 0 ? await this.#load(only) : null;
-    if (old && JSON.stringify([old.files, old.keys, old.facts]) === JSON.stringify([next.files, next.keys, next.facts])) return parents;
+    if (old && JSON.stringify([old.files, old.keys, old.facts, old.fixes ?? []]) === JSON.stringify([next.files, next.keys, next.facts, half.fixes ?? []])) return parents;
     if (parents.length === 0 && half.files.size + half.keys.length + half.facts.length === 0) return parents;
 
     await mkdir(this.#folder, { recursive: true, mode: 0o700 });

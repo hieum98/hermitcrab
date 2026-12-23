@@ -83,17 +83,16 @@ async function goThrough(decisions: Decision[], answers: Answers, terminal: Term
 }
 
 /** Shows a draft and asks until the user takes it, saves only, or stops. Returns the draft that was shown last. */
-export async function review<T extends Draft>(make: (answers: Answers) => Promise<T>, terminal: Terminal, refuse: Refuse, yes: boolean, answers: Answers = new Map()): Promise<{ draft: T; key: "y" | "o" | "n" }> {
-  let draft = await make(answers);
+export async function review<T extends Draft>(make: (answers: Answers) => Promise<T>, terminal: Terminal, refuse: Refuse, yes: boolean, answers: Answers = new Map(), first?: T): Promise<{ draft: T; key: "y" | "o" | "n" }> {
+  let draft = first ?? (await make(answers));
   showList(draft.decisions, answers, terminal);
   draft.show();
   for (;;) {
     if (yes) return { draft, key: "y" };
     const { decisions } = draft;
     const before = JSON.stringify(decisions.map((d) => answerOf(answers, d)));
-    const [first, question] = decisions.length > 0 ? ["yes, all as shown", draft.question] : ["yes, after a backup", draft.question];
-    const key = await askOr(terminal, "Nothing was saved or written.", question, [
-      { key: "y", label: first },
+    const key = await askOr(terminal, "Nothing was saved or written.", draft.question, [
+      { key: "y", label: decisions.length > 0 ? "yes, all as shown" : "yes, after a backup" },
       ...(decisions.length > 0 ? [{ key: "c", label: "go through the groups" }] : []),
       ...decisions.map((_, n): Choice => ({ key: String(n + 1), label: "change this line", quiet: true })),
       ...(draft.canSaveOnly ? [{ key: "o", label: "only save, and don't write to Codex" }] : []),

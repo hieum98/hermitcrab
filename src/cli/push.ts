@@ -28,6 +28,8 @@ export interface Job {
   dry: boolean;
   /** Take the suggested answers without asking. */
   yes: boolean;
+  /** Let the user's own AI read, where that helps. */
+  ai: boolean;
   env: NodeJS.ProcessEnv;
 }
 
@@ -139,10 +141,10 @@ function decisionsOf(found: Comparison): { decision: Decision; apply(answer: Ans
 }
 
 /** Whether the store would hold something else. New places where the same fact stands aren't worth a save of their own. */
-function differs(next: Pick<Contents, "setup" | "keys" | "facts">, now: Contents): boolean {
+function differs(next: Pick<Contents, "setup" | "keys" | "facts" | "fixes">, now: Contents): boolean {
   const facts = (list: Fact[]) => JSON.stringify([...list].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ sources: _, ...fact }) => Object.entries(fact).sort(([a], [b]) => (a < b ? -1 : 1))));
   const files = (map: Contents["setup"]) => [...map].map(([path, entry]) => `${path} ${entry.executable} ${Buffer.from(entry.bytes).toString("base64")}`).sort().join("\n");
-  return files(next.setup) !== files(now.setup) || facts(next.facts) !== facts(now.facts) || JSON.stringify(next.keys) !== JSON.stringify(now.keys);
+  return files(next.setup) !== files(now.setup) || facts(next.facts) !== facts(now.facts) || JSON.stringify(next.keys) !== JSON.stringify(now.keys) || JSON.stringify(next.fixes ?? []) !== JSON.stringify(now.fixes ?? []);
 }
 
 /** Takes out every file that looks like it holds a key, and a skill as a whole. It's reported, and not taken for removed. */

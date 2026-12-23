@@ -33,7 +33,8 @@ export function fitForCodex(setup: Setup): { files: Map<string, SetupEntry>; lef
       leftOut.push({ item: `rule ${name}`, reason: `In Claude Code it loads only for ${which}. Codex always loads it, so a line in front says which files it's for.` });
       text(path, joinFrontmatter({ root: false, targets: ["*"] }, `Applies only to files matching ${which}.\n${body}`));
     } else if (folder === "subagents") {
-      lost(`subagent ${name}`, splitFrontmatter(decode(entry.bytes)).data);
+      const { data } = splitFrontmatter(decode(entry.bytes));
+      lost(`subagent ${name}`, data, isObject(data.codexcli) && data.codexcli.model ? ["model"] : []);
       files.set(path, entry);
     } else if (folder === "skills") {
       if (rest.length === 2 && rest[1] === "SKILL.md") {

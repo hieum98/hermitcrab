@@ -1,5 +1,5 @@
 Hermitcrab includes code from foxpack (https://github.com/itsryanarmani/foxpack, commit 2af8ab1),
-in src/connectors/chatgpt: its ChatGPT parser and ZIP reader, changed for Hermitcrab. Its licence:
+in src/connectors/chatgpt: its ChatGPT parser, ZIP reader and text rules, changed for Hermitcrab. Its licence:
 
 MIT License
 

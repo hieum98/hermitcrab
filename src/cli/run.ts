@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { Command, CommanderError, Option } from "commander";
+import { Argument, Command, CommanderError, Option } from "commander";
 import { lastRun, putBackCutOff, undoLast, wasCutOff } from "../apply/apply.ts";
 import { UserError } from "../core/types.ts";
 import { machineFolder, withLock } from "../machine/folder.ts";
 import { localStore } from "../stores/local.ts";
 import { checkArrived } from "./check.ts";
+import { importChats } from "./import.ts";
 import { isEmpty, move } from "./move.ts";
 import { KeyFound, type Job } from "./push.ts";
 import { askOr, safe, Stopped } from "./terminal.ts";
@@ -40,6 +41,15 @@ export interface World {
 }
 
 const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
+/** What stood behind the command. */
+interface Given {
+  dryRun?: boolean;
+  yes?: boolean;
+  ai?: boolean;
+  again?: boolean;
+  paste?: boolean;
+}
+const CODEX_READS = "don't let Codex itself read what it gets";
 const DONE = 0;
 const FAILED = 1;
 const NEEDS_USER = 2;
@@ -55,20 +65,22 @@ export async function run(args: string[], world: World): Promise<number> {
     write: (question) => world.terminal.write(safe(question)),
   };
   let code = DONE;
-  const act = (name: string, does: string, fn: (job: Job) => Promise<number>, options: Option[] = [], canWrite = true) => {
+  const act = (name: string, does: string, fn: (job: Job, given: Given, args: string[]) => Promise<number>, options: Option[] = [], canWrite = true, usesAi = "") => {
     const command = new Command(name).description(does);
     for (const option of options) command.addOption(option);
     if (canWrite) command.option("--dry-run", "only show what would happen").option("--yes", "take the suggested answers without asking");
-    command.action(async (given: { dryRun?: boolean; yes?: boolean }) => {
+    if (usesAi) command.option("--no-ai", usesAi);
+    command.action(async () => {
+      const given = command.opts<Given>();
       const machine = machineFolder(world.env, world.platform, world.home);
       const yes = given.yes === true;
       const dry = !canWrite || given.dryRun === true || (!terminal.interactive && !yes);
-      const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), dry, yes, env: world.env };
+      const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), dry, yes, ai: usesAi !== "" && given.ai !== false, env: world.env };
       checkFolders(world);
-      code = dry ? await look(job, fn) : await withLock(machine, async () => {
+      code = dry ? await look(job, (j) => fn(j, given, command.args)) : await withLock(machine, async () => {
         const finished = await finishCutOff(job);
         // The user wanted that run undone, and now it is. Going on would undo the one before it too.
-        return finished && name === "undo" ? DONE : fn(job);
+        return finished && name === "undo" ? DONE : fn(job, given, command.args);
       });
     });
     return command;
@@ -78,7 +90,7 @@ export async function run(args: string[], world: World): Promise<number> {
 
   const program = new Command("hermitcrab").description("Move your AI setup and memory from one AI to another.").version(version);
   const done = async (waits: Promise<boolean>) => ((await waits) ? NEEDS_USER : DONE);
-  program.addCommand(act("port", "collect from one AI, save, and write to another", (job) => done(move(job, { from: "claude-code", to: "codex" })), [from().makeOptionMandatory(), to()]));
+  program.addCommand(act("port", "collect from one AI, save, and write to another", (job) => done(move(job, { from: "claude-code", to: "codex" })), [from().makeOptionMandatory(), to()], true, CODEX_READS));
   program.addCommand(act("push", "collect what's new and save what you accept", (job) => done(move(job, { from: "claude-code" })), [from().default("claude-code")]));
   program.addCommand(act("pull", "write what's saved to an AI", async (job) => {
     const contents = await job.store.read();
@@ -91,22 +103,26 @@ export async function run(args: string[], world: World): Promise<number> {
       return NEEDS_USER;
     }
     return done(move(job, { to: "codex" }, contents));
-  }, [to()]));
-  program.addCommand(act("check", "ask Codex what it loaded, and look for lines that don't fit it", async (job) => {
-    const checked = await checkArrived(job, await job.store.read());
+  }, [to()], true, CODEX_READS));
+  program.addCommand(act("check", "ask Codex what it loaded, and look for lines that don't fit it", async (job, { again }) => {
+    const contents = await job.store.read();
+    const checked = await checkArrived(job, contents);
     if (!checked) {
       terminal.say("Nothing was written to Codex yet, so there's nothing to check. Run this first: hermitcrab port --from claude-code --to codex");
       return NEEDS_USER;
     }
     terminal.say([checked.summary, ...[...checked.problems, ...checked.notes].filter((line) => line !== checked.summary).map((line) => `- ${line}`)].join("\n"));
-    return checked.ran && checked.problems.length === 0 ? DONE : NEEDS_USER;
-  }, [], false));
+    const waits = contents.clashes.length === 0 && !contents.factClashes && (await move(job, { to: "codex", onlyFit: true, again: again === true }, contents));
+    return checked.ran && checked.problems.length === 0 && !waits ? DONE : NEEDS_USER;
+  }, [new Option("--again", "bring back the lines you decided about earlier")], true, CODEX_READS));
   program.addCommand(act("status", "show what changed, and write nothing", async (job) => {
     await move(job, { from: "claude-code" });
     const contents = await job.store.read();
     if (!isEmpty(contents) && contents.clashes.length === 0 && !contents.factClashes) await move(job, { to: "codex" }, contents);
     return DONE;
   }, [], false));
+  program.addCommand(act("import", "find facts about you in your chats, and save what you accept", (job, { paste }, [, file]) => done(importChats(job, { ...(paste && { paste }), ...(file && { file: resolve(file) }) })), [new Option("--paste", "paste a list of what the AI remembers about you")], true, "don't let Claude Code or Codex read your chats")
+    .addArgument(new Argument("<ai>", "where the chats come from").choices(["chatgpt"])).argument("[file]", "the export, if it isn't in your Downloads folder"));
   program.addCommand(act("undo", "take back the last pull", undo));
   program.action(() => program.outputHelp());
 
