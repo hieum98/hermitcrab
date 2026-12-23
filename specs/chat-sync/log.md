@@ -18,3 +18,4 @@
   - Which words count as private is a list for English. Lines in other languages count as private when no AI judged them.
   - Not changed: whatever the user copies after the request counts as ChatGPT's answer, since the list shows it before anything is saved. Canvas texts and tool output aren't in a chat's file: the report says "both sides as text".
 - After the review nobody but the builder looked at the fixes.
+- Hieu, 2026-12-22: "Commit it". Committed on this computer, not pushed.
