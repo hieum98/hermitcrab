@@ -18,13 +18,14 @@ export interface ChatFact {
   quote: string;
   /** About health, money, belief or other people. */
   isPrivate: boolean;
+  /** The user wants to be asked in the next run. */
+  later?: boolean;
 }
 
 /** A user turn longer than this is most likely pasted text, not the user's own words. */
 const MAX_TURN_CHARS = 4000;
 const MIN_CHARS = 8;
 const MAX_CHARS = 200;
-const MAX_SAVED_CHARS = 500;
 
 const I_AM = String.raw`i(?:'m| am)`;
 const RELATION = String.raw`(?:wife|husband|partner|spouse|girlfriend|boyfriend|fianc[eé]e?|son|daughter|kids?|children|child|baby|mom|mum|mother|dad|father|parents|brother|sister|sibling|grandma|grandmother|grandpa|grandfather|aunt|uncle|cousin|niece|nephew|(?:best )?friend|roommate|boss|manager|colleague|co-?worker|co-?founder|teammate|dog|cat|pet)`;
@@ -129,10 +130,35 @@ function asCandidate(sentence: string): { text: string; kind: Kind; base: number
 }
 
 
-const PRIVATE = new RegExp(String.raw`\b(?:allerg\w*|diagnos\w*|disease|illness|disorder|depress\w*|anxi(?:ety|ous)|therap\w+|medication|medicine|pills?|pregnan\w*|diabet\w*|cancer|asthma|adhd|autis\w*|disab\w*|surgery|insulin|lactose intolerant|deaf|blind|salary|income|wage|debt|loan|mortgage|savings|bankrupt\w*|earn|net worth|religio\w*|church|mosque|temple|christian|muslim|jewish|buddhist|hindu|atheist|god|vote|voted|politic\w*|republican|democrat|gay|lesbian|bisexual|trans(?:gender)?|divorc\w*|immigra\w*|visa|arrest\w*|${RELATION.replace("|dog|cat|pet", "")})\b`, "i");
+const PRIVATE = [
+  // Health and what's taken for it.
+  String.raw`allerg\w*|diagnos\w*|diseases?|illness\w*|ill|sick|disorders?|syndrome|depress\w*|anxi(?:ety|ous)|panic|bipolar|schizo\w*|ptsd|ocd|trauma\w*|therap\w+|counsel+ing|psych\w*|medicat\w*|medicines?|pills?|prescri\w*|dos(?:e|age)|pregnan\w*|miscarriage|abortion|fertility|ivf|diabet\w*|cancer|tumou?r|asthma|epilep\w*|seizures?|migraines?|hiv|aids|std|herpes|adhd|autis\w*|dyslexi\w*|disab\w*|wheelchair|surger\w+|hospital\w*|insulin|intoleran\w+|celiac|coeliac|deaf|blind|obes\w*|overweight|insomnia|stroke|arthritis|chronic\w*|prozac|zoloft|xanax|adderall|ritalin|lithium|statins?|ozempic|antidepress\w*|blood pressure|periods?|menopaus\w*|suicid\w*|self-?harm\w*|anorexi\w*|bulimi\w*`,
+  String.raw`addict\w*|alcoholi\w*|sober|sobriety|rehab|heroin|cocaine|meth|weed|cannabis|marijuana|opioids?|drugs?`,
+  // Money.
+  String.raw`salar(?:y|ies)|incomes?|wages?|paid|pays?|debts?|loans?|mortgages?|savings|bankrupt\w*|earns?|earned|owes?|net worth|credit score|rent|inherit\w*|unemployed|laid off|fired`,
+  // Belief, politics, love.
+  String.raw`religio\w*|church|mosque|temple|synagogue|pray\w*|christian\w*|catholic\w*|protestant|orthodox|evangelical|mormon|muslim|islam\w*|jewish|jew|buddhist|buddhism|hindu\w*|sikh|atheis\w*|agnostic|god|bible|quran|vot(?:e|es|ed|ing)|politic\w*|republican|democrat|conservative|liberal|socialist|communist|union member`,
+  String.raw`gay|lesbian|bisexual|queer|asexual|trans(?:gender|sexual)?|non-?binary|sex\w*|affairs?|dating|divorc\w*|ex|separated|widow\w*|custody|abus\w*|assault\w*|stalk\w*|violen\w*|rap(?:e|ed)|harass\w*`,
+  // The law, papers, and where someone lives.
+  String.raw`immigra\w*|visa|green card|undocumented|asylum|citizenship|deport\w*|arrest\w*|prison|jail|convict\w*|felon\w*|parole|probation|lawsuit|sued|police|crim(?:e|es|inal)|passport|licen[cs]e number`,
+  String.raw`\d+[a-z]?\s+(?:[A-Z][\w']*\s+){1,3}(?:st(?:reet)?|ave(?:nue)?|r(?:oa)?d|lane|ln|drive|dr|blvd|boulevard|court|ct|way|place|pl|terrace)`,
+  RELATION.replace("|dog|cat|pet", ""),
+].map((list) => new RegExp(String.raw`\b(?:${list})\b`, "i"));
+const MONEY = /[$€£¥₫]\s?\d|\b\d[\d,.]*\s?k?\s?(?:dollars|euros|pounds|usd|eur|vnd|a year|per year|a month|per month|an hour|per hour)\b/i;
+/** "Anna has an affair", "Neighbor John is ...": about someone else. */
+const SOMEONE = /^(?!(?:The|This|That|These|User|Users|It|My|His|Her|Their|Everyone|Python|Rust)\b)(?:[A-Z][a-z]+ ){1,2}(?:has|had|is|was|lives|likes|works|wants|thinks|told|said)\b/;
 const PET = /\b(?:dog|cat|pet)s?\b/i;
-/** Whether a text is about health, money, belief or other people. When in doubt, it is. A pet isn't. */
-export const isPrivate = (text: string, kind: AnyKind): boolean => PRIVATE.test(text) || (kind === "person" && !PET.test(text));
+/**
+ * Whether a text is about health, money, belief or other people. When in doubt, it is: then it's shown last and left out
+ * unless the user takes it. A pet isn't.
+ */
+export const isPrivate = (text: string, kind: AnyKind): boolean => PRIVATE.some((find) => find.test(text)) || MONEY.test(text) || SOMEONE.test(text) || (kind === "person" && !PET.test(text));
+/** These patterns only know English. */
+const isEnglish = (text: string): boolean => (text.match(/[^\p{ASCII}\p{P}\p{S}\s]/gu)?.length ?? 0) < 3;
+
+/** A card, a social security number and the like. Such a line never becomes a fact. */
+const ID_NUMBER = /\b\d{3}-\d{2}-\d{4}\b|(?:\d[ -]?){12,}\d/;
+export const holdsIdNumber = (text: string): boolean => ID_NUMBER.test(text);
 
 const day = (date: string | null) => date?.slice(0, 10) ?? "";
 
@@ -144,26 +170,29 @@ export function factsByRules(chats: readonly Chat[]): ChatFact[] {
   })));
 }
 
-/** Saved memories and custom instructions that the export holds. The user or ChatGPT wrote these down on purpose. */
+/** Something the user or ChatGPT wrote down on purpose. Nothing here is thrown away: the caller says what it can't take. */
+function writtenDown(text: string, kind: AnyKind, chat: string, date: string, title: string): ChatFact {
+  return { text, kind, chat, title, date, quote: text, isPrivate: isPrivate(text, kind) || !isEnglish(text) };
+}
+
+/** Saved memories and custom instructions that the export holds. */
 export function factsWrittenDown({ savedMemories, instructions, chats }: Pick<ChatExport, "savedMemories" | "instructions" | "chats">): ChatFact[] {
   const titles = new Map(chats.map((chat) => [chat.id, chat.title]));
-  const make = (text: string, kind: AnyKind, chat: string | null, date: string | null, title: string): ChatFact => ({ text, kind, chat: chat ?? "", title, date: day(date), quote: text, isPrivate: isPrivate(text, kind) });
   const lines = (texts: string[]) => texts.flatMap((text) => text.split("\n")).map((line) => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter((line) => line.length > 1);
   return [
-    ...savedMemories.filter(({ text }) => text.trim().length >= 4 && text.length <= MAX_SAVED_CHARS && !SECRET.test(text)).map(({ text, chatId, date }) => make(text.trim(), classify(text), chatId, date, titles.get(chatId ?? "") ?? "saved memory")),
-    ...lines(instructions.about).map((text) => make(text, classify(text), null, null, "your custom instructions")),
-    ...lines(instructions.answers).map((text) => make(text, "instruction", null, null, "your custom instructions")),
+    ...savedMemories.map(({ text, chatId, date }) => writtenDown(text.trim(), classify(text), chatId ?? "", day(date), titles.get(chatId ?? "") ?? "saved memory")).filter(({ text }) => text.length >= 4),
+    ...lines(instructions.about).map((text) => writtenDown(text, classify(text), "", "", "your custom instructions")),
+    ...lines(instructions.answers).map((text) => ({ ...writtenDown(text, "instruction", "", "", "your custom instructions"), isPrivate: isPrivate(text, "instruction") })),
   ];
 }
 
 /** A list of saved memories, as ChatGPT writes it out when asked, or as the user copied it. */
-export function factsFromList(text: string): ChatFact[] {
-  return text.split("\n").flatMap((raw): ChatFact[] => {
+export function factsFromList(text: string): { facts: ChatFact[] } {
+  return { facts: text.split("\n").flatMap((raw): ChatFact[] => {
     const line = raw.trim().replace(/^(?:[-*•]|\d+[.)])\s+/, "");
     const [, date = "", rest = line] = /^\[?(\d{4}-\d\d-\d\d)\]?\s*[-–:]?\s*(.*)$/.exec(line) ?? [];
     const words = rest.trim();
-    if (words.length < 4 || words.length > MAX_SAVED_CHARS || /^`{3}|^#|:$/.test(words) || SECRET.test(words)) return [];
-    const kind = classify(words);
-    return [{ text: words, kind, chat: "", title: "saved memory", date, quote: words, isPrivate: isPrivate(words, kind) }];
-  });
+    // A heading, or the sentence in front of the list.
+    return words.length < 4 || /^`{3}|^#|:$/.test(words) ? [] : [writtenDown(words, classify(words), "", date, "saved memory")];
+  }) };
 }

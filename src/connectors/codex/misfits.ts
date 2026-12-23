@@ -1,5 +1,5 @@
 import type { Contents } from "../../core/types.ts";
-import { factPlace } from "../../core/fixes.ts";
+import { codeLines, factPlace } from "../../core/fixes.ts";
 import { decode, splitFrontmatter } from "../files.ts";
 import { pickModels, type Model } from "./models.ts";
 
@@ -24,13 +24,18 @@ const VERSION = String.raw`(?:[ -]\d+(?:[.-]\d+)*)?`;
 const MODELS = [
   new RegExp(String.raw`\bclaude-(${FAMILY})[\w.-]*\w`, "gi"),
   new RegExp(String.raw`\bclaude (${FAMILY})\b${VERSION}`, "gi"),
-  new RegExp(String.raw`\b(${FAMILY}) \d+(?:\.\d+)?\b`, "gi"),
-  new RegExp(String.raw`\b(${FAMILY})(?=(?:[ -]based)? (?:sub-?agents?|agents?|models?|helpers?|workers?)\b)`, "gi"),
+  new RegExp(String.raw`\bclaude[ -]\d[\d.-]*[ -](${FAMILY})\b(?:-(?:\d{8}|latest)\b)?`, "gi"),
+  new RegExp(String.raw`\b(${FAMILY}) \d(?:\.\d+)?\b(?! ?\d)`, "gi"),
+  new RegExp(String.raw`\b(${FAMILY})(?=(?:[ -](?:based|powered))? (?:sub-?agents?|agents?|models?|helpers?|workers?)\b)`, "gi"),
   new RegExp(String.raw`(?<=\bmodel(?: is|:|=)? ?["'\x60]?)(${FAMILY})\b`, "gi"),
   new RegExp(String.raw`(?<=\b(?:use|using|via|with|switch to|to|by|through|on|let|ask|have|prefer) )(${FAMILY})\b(?! (?:poems?|poetry|dei)\b)`, "gi"),
+  new RegExp(String.raw`(?<=^(?:(?:[-*+]|\d+[.)]) )?)(${FAMILY})\b(?= (?:handles?|does|can|should|must|is for|will|reads?|writes?|reviews?|searches|runs?)\b)`, "gi"),
   // With a capital inside a sentence, it's the name of the model.
   /(?<=[a-z,;:] )(?<!\b(?:an?|the|magnum|my|this|his|her|their) )(Sonnet|Opus|Haiku|Fable)\b(?! (?:poems?|poetry|Dei)\b)/g,
 ];
+/** Opus is a sound format too, and all three are works of art. Then only a name with "claude", or with an agent or a model beside it, counts. */
+const ART = /\b(?:audio|codecs?|ogg|kbps|bitrate|movements?|symphon\w+|sonatas?|concertos?|poems?|poet\w*|syllables?|verses?)\b/i;
+const SURE = MODELS.filter((find) => /claude|agents|model/.test(find.source));
 /** A program's own model is that program's business. */
 const PROGRAM = /\b(?:API|SDK|endpoint|pricing)\b/;
 
@@ -49,12 +54,11 @@ export function findMisfits(contents: Pick<Contents, "setup" | "facts">, models:
   const found = new Map<string, Misfit>();
   const paths = pathsFor(contents.setup);
   const look = (place: string, text: string) => {
-    let fence = "";
-    for (const raw of text.split("\n")) {
+    const lines = text.split("\n");
+    const inCode = codeLines(lines);
+    for (const [n, raw] of lines.entries()) {
       const line = raw.trim();
-      const mark = /^(`{3,}|~{3,})/.exec(line)?.[1];
-      if (mark && (!fence || line === mark)) fence = fence ? "" : mark;
-      if (!line || fence || mark || found.has(`${place}\n${line}`)) continue;
+      if (!line || inCode.has(n) || found.has(`${place}\n${line}`)) continue;
       const misfit = judge(line, models, hasClaude, paths);
       if (misfit) found.set(`${place}\n${line}`, { place, line, canWrite: true, ...misfit });
     }
@@ -68,9 +72,13 @@ export function findMisfits(contents: Pick<Contents, "setup" | "facts">, models:
       const line = `model: ${String(model)}`;
       if (name) found.set(`${path}\n${line}`, { place: path, line, canWrite: false, why: "Codex doesn't have this model. Without a fix, this helper uses the model you talk to.", fixes: choices(name, models).map((to) => ({ label: `use ${to}`, to: `model: ${to}` })) });
     }
+    // What it says about itself decides when Codex picks it. It stands in YAML, where a user's own line could break the file.
+    const told = /^description: ([^\s"'|>&*!%@`{[][^\n]*)$/m.exec(decode(entry.bytes).replace(/\r/g, ""));
+    const misfit = told?.[1] && !path.startsWith("rules/") ? judge(told[1], models, hasClaude, paths) : null;
+    if (told && misfit) found.set(`${path}\n${told[0].trim()}`, { place: path, line: told[0].trim(), why: misfit.why, canWrite: false, fixes: misfit.fixes.map(({ label, to }) => ({ label, to: `description: ${JSON.stringify(to)}` })) });
     look(path, body);
   }
-  for (const fact of contents.facts) if (fact.status === "active") look(factPlace(fact.id), fact.text);
+  for (const fact of contents.facts) if (fact.status === "active") look(factPlace(fact.id), `${fact.under ?? ""}\n${fact.text}`);
   return [...found.values()];
 }
 
@@ -98,9 +106,10 @@ function judge(line: string, models: Model[] | null, hasClaude: boolean, paths: 
   for (const { find, to, why } of TOOLS) swap(find, to, why);
   swap(COMMAND, (match) => COMMANDS[match.slice(1).toLowerCase()] ?? null, "This is a command of Claude Code. Codex has another one, or none.");
   for (const [find, to] of paths) swap(find, to, "This stands somewhere else in Codex.");
-  if (!line.startsWith("#")) swap(/(?<![/\w.~-])CLAUDE\.md\b/g, "AGENTS.md", "Codex reads AGENTS.md, not CLAUDE.md.");
+  if (!line.startsWith("#") && !/\bAGENTS\.md\b/.test(line)) swap(/(?<![/\w.~-])CLAUDE\.md\b/g, "AGENTS.md", "Codex reads AGENTS.md, not CLAUDE.md.");
 
-  const names = PROGRAM.test(line) ? [] : [...new Set(MODELS.flatMap((find) => [...line.matchAll(find)].map((match) => (match[1] ?? "").toLowerCase())))];
+  const finds = ART.test(line) ? SURE : MODELS;
+  const names = PROGRAM.test(line) ? [] : [...new Set(finds.flatMap((find) => [...line.matchAll(find)].map((match) => (match[1] ?? "").toLowerCase())))];
   const plain = isKnown && text !== line ? text : null;
   if (names.length === 0) return whys.length === 0 ? null : { why: whys.join(" "), fixes: plain ? [{ label: `"${plain}"`, to: plain }] : [] };
 
@@ -113,7 +122,7 @@ function judge(line: string, models: Model[] | null, hasClaude: boolean, paths: 
   for (let n = 0; n < most; n++) {
     let to = text;
     const used = new Set<string>();
-    for (const find of MODELS) to = to.replace(find, (match, name: string, at: number, whole: string) => {
+    for (const find of finds) to = to.replace(find, (match, name: string, at: number, whole: string) => {
       const list = options.get(name.toLowerCase()) ?? [];
       const model = list[n] ?? list[0];
       if (!model) return match;
@@ -130,7 +139,7 @@ function judge(line: string, models: Model[] | null, hasClaude: boolean, paths: 
 /** Paths under ~/.claude that Hermitcrab gave another place. */
 function pathsFor(setup: Contents["setup"]): [RegExp, string][] {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const start = String.raw`(?:~|\$HOME)/\.claude/`;
+  const start = String.raw`(?:~|\$HOME|/(?:home|Users)/[^/\s]+)/\.claude/`;
   const out: [RegExp, string][] = [[new RegExp(String.raw`${start}CLAUDE\.md\b`, "g"), "~/.codex/AGENTS.md"]];
   const seen = new Set<string>();
   for (const path of setup.keys()) {
@@ -139,6 +148,7 @@ function pathsFor(setup: Contents["setup"]): [RegExp, string][] {
     if (seen.has(`${folder}/${name}`) || path === "rules/CLAUDE.md") continue;
     seen.add(`${folder}/${name}`);
     if (folder === "skills") out.push([new RegExp(`${start}skills/${escape(name)}(?![\\w-])`, "g"), `~/.agents/skills/${name}`]);
+    if (folder === "commands") out.push([new RegExp(`${start}commands/${escape(name)}\\.md\\b`, "g"), `~/.agents/skills/${name.replaceAll("/", "-")}`]);
     if (folder === "rules") out.push([new RegExp(`${start}rules/${escape(name)}\\.md\\b`, "g"), "~/.codex/AGENTS.md"]);
     if (folder === "subagents") out.push([new RegExp(`${start}agents/${escape(name)}\\.md\\b`, "g"), `~/.codex/agents/${name}.toml`]);
   }

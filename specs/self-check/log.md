@@ -8,3 +8,9 @@
 - S6. 25 new tests, 22 seen failing first. Two expectations were corrected before locking: the arrow stands after the name, and the lines under a name are indented by six.
 - S7, S8. `applyPlan` stays as it was: a fix changes only what Codex gets, on the way to the plan. What Codex read is remembered as a print of the texts, so an unchanged setup isn't read twice.
 - Whole suite after M3: 545 tests in four processes at once. Two missed their time limit there (a property over many runs, and a speed limit of 5 s) and pass when run alone, so nothing was changed for them.
+- S9. Fresh review: 21 findings, all reproduced by the reviewer, all fixed. 39 tests in `reviewed.test.ts`, 36 seen failing against the code before the fixes.
+  - Worst: a paste into a real terminal kept only its first line; an answer about a new fact was thrown away; CLAUDE.md changed when it and AGENTS.md lead to one file; without Codex's list of servers the check could start them; "loaded" was counted from the store.
+  - A fix is dated to the millisecond now, since two computers can decide on the same day.
+  - Flag "code blocks": a line that also stands outside a code block is changed only there. If it stands only in one, the user's fix counts there.
+  - Flag "description of a skill": listed now, with fixes written as YAML text. No own words there, since those could break the file.
+  - Not taken over: a skills folder shared by Claude Code and Codex still gets new skills, as an earlier locked test holds. Existing skills there aren't touched.

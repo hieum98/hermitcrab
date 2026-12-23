@@ -90,6 +90,10 @@ function parseAnswer(text: string | null): Finding[] | null {
   }
 }
 
+const OTHER_MODEL = /\b(?:gpt|gemini|llama|mistral|deepseek|qwen|grok|opus|sonnet|haiku|fable)\b|\bgpt-|\bo\d(?:-|\b)|\bclaude[ -](?:\d|opus|sonnet|haiku|fable)/i;
+/** Signs that a terminal wouldn't show. Two are needed for emoji and some languages. */
+const UNSEEN = /(?![\n\t\u200c\u200d])[\p{Cc}\p{Cf}]/u;
+
 /** Only a line that's really there counts, and only a fix that names models Codex has. */
 async function check({ line, why, fixes }: Finding, all: { place: string; lines: string[] }[], models: Model[] | null): Promise<Misfit[]> {
   const wanted = line.trim();
@@ -98,8 +102,9 @@ async function check({ line, why, fixes }: Finding, all: { place: string; lines:
   const good: Misfit["fixes"] = [];
   for (const raw of fixes) {
     const to = raw.replace(/\s+/g, " ").trim();
-    const named = to.match(/\b(?:gpt-|claude-|o\d-?)[\w.-]*\w/gi) ?? [];
-    const isKnown = named.every((name) => (models ?? []).some((m) => m.name === name.toLowerCase()) || line.includes(name));
+    // Once the models that Codex has are taken out, no name of one may be left.
+    const rest = (models ?? []).reduce((left, { name }) => left.replaceAll(new RegExp(`(?<![\\w.-])${name.replace(/[.]/g, "\\.")}(?![\\w-]|\\.\\w)`, "gi"), ""), to);
+    const isKnown = !OTHER_MODEL.test(rest) && !UNSEEN.test(raw);
     if (to && to !== wanted && to.length <= 2000 && isKnown && (await keyLine(to)) === null && good.length < 2) good.push({ label: `"${to}"`, to });
   }
   const reason = why.replace(/\s+/g, " ").trim().slice(0, 300);

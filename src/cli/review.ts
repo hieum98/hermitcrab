@@ -1,5 +1,5 @@
 import type { Choice, Terminal } from "./run.ts";
-import { askOr } from "./terminal.ts";
+import { askOr, UNSEEN, writeOr } from "./terminal.ts";
 
 // One list with a suggested answer on each line, and one yes for all of it.
 
@@ -57,11 +57,11 @@ export function showList(decisions: Decision[], answers: Answers, terminal: Term
   }
 }
 
-async function askOne(decision: Decision, answers: Answers, terminal: Terminal, refuse: Refuse): Promise<void> {
+async function askOne(decision: Decision, answers: Answers, terminal: Terminal, refuse: Refuse, stopped: string): Promise<void> {
   for (;;) {
-    const key = await askOr(terminal, "Nothing was saved or written.", decision.question, decision.choices);
+    const key = await askOr(terminal, stopped, decision.question, decision.choices);
     if (key !== "t") return void answers.set(decision.id, { key });
-    const words = (await terminal.write("Write or paste it. An empty line ends it.")).trim();
+    const words = (await writeOr(terminal, stopped, "Write or paste it. An empty line ends it.")).replace(UNSEEN, "").trim();
     if (!words) return;
     const no = await refuse(words);
     if (no === null) return void answers.set(decision.id, { key, words });
@@ -69,21 +69,21 @@ async function askOne(decision: Decision, answers: Answers, terminal: Terminal, 
   }
 }
 
-async function goThrough(decisions: Decision[], answers: Answers, terminal: Terminal, refuse: Refuse): Promise<void> {
+async function goThrough(decisions: Decision[], answers: Answers, terminal: Terminal, refuse: Refuse, stopped: string): Promise<void> {
   for (const group of new Set(decisions.map((d) => d.group))) {
     const mine = decisions.filter((d) => d.group === group);
     const [first] = mine;
     if (!first) continue;
-    const all = await askOr(terminal, "Nothing was saved or written.", first.all.question, first.all.choices);
+    const all = await askOr(terminal, stopped, first.all.question, first.all.choices);
     for (const decision of mine) {
-      if (all === "c") await askOne(decision, answers, terminal, refuse);
+      if (all === "c") await askOne(decision, answers, terminal, refuse, stopped);
       else answers.set(decision.id, { key: all === "a" ? decision.suggested : all });
     }
   }
 }
 
 /** Shows a draft and asks until the user takes it, saves only, or stops. Returns the draft that was shown last. */
-export async function review<T extends Draft>(make: (answers: Answers) => Promise<T>, terminal: Terminal, refuse: Refuse, yes: boolean, answers: Answers = new Map(), first?: T): Promise<{ draft: T; key: "y" | "o" | "n" }> {
+export async function review<T extends Draft>(make: (answers: Answers) => Promise<T>, terminal: Terminal, refuse: Refuse, yes: boolean, answers: Answers = new Map(), first?: T, stopped = "Nothing was saved or written."): Promise<{ draft: T; key: "y" | "o" | "n" }> {
   let draft = first ?? (await make(answers));
   showList(draft.decisions, answers, terminal);
   draft.show();
@@ -91,7 +91,7 @@ export async function review<T extends Draft>(make: (answers: Answers) => Promis
     if (yes) return { draft, key: "y" };
     const { decisions } = draft;
     const before = JSON.stringify(decisions.map((d) => answerOf(answers, d)));
-    const key = await askOr(terminal, "Nothing was saved or written.", draft.question, [
+    const key = await askOr(terminal, stopped, draft.question, [
       { key: "y", label: decisions.length > 0 ? "yes, all as shown" : "yes, after a backup" },
       ...(decisions.length > 0 ? [{ key: "c", label: "go through the groups" }] : []),
       ...decisions.map((_, n): Choice => ({ key: String(n + 1), label: "change this line", quiet: true })),
@@ -101,8 +101,8 @@ export async function review<T extends Draft>(make: (answers: Answers) => Promis
     if (key === "y" || key === "o" || key === "n") return { draft, key };
     const picked = decisions[Number(key) - 1];
     if (picked) terminal.say(`\n${[picked.name, ...picked.lines.map((line) => `    ${line}`)].join("\n")}`);
-    if (picked) await askOne(picked, answers, terminal, refuse);
-    else await goThrough(decisions, answers, terminal, refuse);
+    if (picked) await askOne(picked, answers, terminal, refuse, stopped);
+    else await goThrough(decisions, answers, terminal, refuse, stopped);
     const next = await make(answers);
     const after = JSON.stringify(decisions.map((d) => answerOf(answers, d)));
     if (picked) terminal.say(`${picked.name}  -> ${labelOf(picked, answerOf(answers, picked))}`);

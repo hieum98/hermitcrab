@@ -100,9 +100,9 @@ async function joined(folder: SnapshotFolder, ids: string[]): Promise<Joined | n
 const isPersonal = (fix: Fix) => fix.place.startsWith("fact:");
 
 /** One fix per line. Of two, the later one counts, and on every computer the same one. */
-function joinFixes(...lists: (Fix[] | undefined)[]): Fix[] {
+export function joinFixes(...lists: (Fix[] | undefined)[]): Fix[] {
   const out = new Map<string, Fix>();
-  const rank = (fix: Fix) => `${fix.updated} ${fix.to ?? ""}`;
+  const rank = (fix: Fix) => `${fix.updated} ${fix.to ?? ""}`; // the text only settles a tie
   for (const fix of lists.flatMap((list) => list ?? [])) {
     const key = `${fix.ai}\n${keyOf(fix)}`;
     const other = out.get(key);

@@ -33,8 +33,16 @@ function unzip(bytes: Uint8Array, maxBytes: number): [string, string][] {
     if (error instanceof ExportError) throw error;
     throw new ExportError("corrupt_zip", "The ZIP file is damaged or cut short. Download the export again.");
   }
-  const decoder = new TextDecoder();
-  return Object.entries(files).sort(([a], [b]) => a.localeCompare(b)).map(([path, data]) => [path, decoder.decode(data)]);
+  return Object.entries(files).sort(([a], [b]) => a.localeCompare(b)).map(([path, data]) => [path, decode(data)]);
+}
+
+/** Node can't hold a text of more than about 512 MB. */
+function decode(data: Uint8Array): string {
+  try {
+    return new TextDecoder().decode(data);
+  } catch {
+    throw new ExportError("too_large", "One file in the export is larger than 512 MB, which this version doesn't read.");
+  }
 }
 
 /** Later copies of a chat win when they are newer. */
@@ -54,17 +62,20 @@ export function readChatGPTExport(input: Uint8Array | string, options: { maxByte
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   if (input.length > maxBytes) throw tooLarge(maxBytes);
   if (typeof input === "string") return parseChatGPT(input);
-  if (!isZip(input)) return parseChatGPT(new TextDecoder().decode(input));
+  if (!isZip(input)) return parseChatGPT(decode(input));
   const files = unzip(input, maxBytes);
   if (files.length === 0) throw new ExportError("bad_export", "The ZIP has no conversations.json. Is it a ChatGPT data export?");
+  let odd = 0;
   const all = files.flatMap(([path, text]) => {
     try {
       const data: unknown = JSON.parse(text.replace(/^\uFEFF/, ""));
-      return Array.isArray(data) ? (data as unknown[]) : [];
+      if (Array.isArray(data)) return data as unknown[];
+      odd++;
+      return [];
     } catch {
       throw new ExportError("bad_export", `${base(path)} in the ZIP is not JSON.`);
     }
   });
   const parsed = parseChatGPT(all);
-  return { ...parsed, chats: dedupe(parsed.chats) };
+  return { ...parsed, chats: dedupe(parsed.chats), skipped: parsed.skipped + odd };
 }

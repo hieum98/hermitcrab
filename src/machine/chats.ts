@@ -15,7 +15,7 @@ export type Read = z.infer<typeof Read>;
 
 const Waiting = z.object({
   read: Read,
-  facts: z.array(z.object({ text: z.string(), kind: Kind, chat: z.string(), title: z.string(), date: z.string(), quote: z.string(), isPrivate: z.boolean() })),
+  facts: z.array(z.object({ text: z.string(), kind: Kind, chat: z.string(), title: z.string(), date: z.string(), quote: z.string(), isPrivate: z.boolean(), later: z.boolean().optional() })),
 });
 /** Found, but the user hasn't decided yet. It's kept so that nothing is read twice, and deleted after that. */
 export type Waiting = z.infer<typeof Waiting>;
@@ -30,8 +30,9 @@ export const readChats = async (machine: string): Promise<Read> => (await readJs
 export const readWaiting = async (machine: string): Promise<Waiting> => (await readJson(waitingPath(machine), Waiting)) ?? { read: {}, facts: [] };
 export const keepWaiting = (machine: string, waiting: Waiting): Promise<void> => writeJson(waitingPath(machine), waiting);
 
-/** Everything found is decided now. */
-export async function settleChats(machine: string, read: Read): Promise<void> {
+/** Everything found is decided now, but for `rest`. */
+export async function settleChats(machine: string, read: Read, rest: Waiting): Promise<void> {
   await writeJson(readPath(machine), Object.fromEntries(Object.entries(read).sort(([a], [b]) => (a < b ? -1 : 1))));
-  await rm(waitingPath(machine), { force: true });
+  if (rest.facts.length > 0) await keepWaiting(machine, rest);
+  else await rm(waitingPath(machine), { force: true });
 }

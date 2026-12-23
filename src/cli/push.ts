@@ -25,6 +25,7 @@ export interface Job {
   store: Store;
   terminal: Terminal;
   today: string;
+  now: string;
   /** Only look. */
   dry: boolean;
   /** Take the suggested answers without asking. */

@@ -18,13 +18,23 @@ export interface Shape {
   words: string[];
   /** With "I" and "the user" in it. */
   length: number;
+  /** What's neither a letter, a number nor punctuation: "C#" isn't "C++", and one emoji isn't another. */
+  signs: string;
+  /** Without the words that say whether something is liked. */
+  topic: string;
 }
-export const shapeOf = (text: string): Shape => ({ words: content(text), length: words(text).length });
+export const shapeOf = (text: string): Shape => {
+  const all = content(text);
+  return { words: all, length: words(text).length, signs: text.normalize("NFKC").replace(/[\p{L}\p{N}\p{M}\s.,;:!?'"’‘“”()[\]{}*_`/\\-]+/gu, ""), topic: all.filter((word) => !STANCE.has(word)).join(" ") };
+};
+/** "I like coffee" and "I don't like coffee" are about the same. */
+const STANCE = new Set(["like", "love", "enjoy", "prefer", "hate", "dislike", "want", "not", "no", "never", "don", "doesn", "didn", "isn", "aren", "won", "t", "do", "doe", "does", "really", "always", "longer", "any", "anymore"]);
 
 /** 1 for the same words, a little less for close ones, and 0 for anything else. */
 export function closeness(a: Shape, b: Shape): number {
   const [x, y] = [a.words, b.words];
-  if (x.length > 0 && x.join(" ") === y.join(" ")) return 1;
+  if (x.length > 0 && x.join(" ") === y.join(" ")) return a.signs === b.signs ? 1 : 0.99;
+  if (a.topic && a.topic === b.topic && a.topic !== x.join(" ") && b.topic !== y.join(" ")) return 0.95;
   // An answer below 1 keeps two texts apart, also when the shorter one stands in the longer one as a whole.
   const share = Math.min(overlap(x, y), 0.99);
   if (a.length >= 4 && b.length >= 4) return share >= SIMILAR ? share : 0;

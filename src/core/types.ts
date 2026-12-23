@@ -88,6 +88,7 @@ export const Fix = z.object({
   line: z.string(),
   /** Null: the user wants it left as it is. */
   to: z.string().nullable(),
+  /** To the millisecond, since two computers may decide on the same day. */
   updated: z.string(),
 });
 export type Fix = z.infer<typeof Fix>;

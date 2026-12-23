@@ -43,6 +43,15 @@ export function twoVersions(before: Pick<Fact, "text" | "under" | "scope">, afte
   return [cut(a), cut(b)];
 }
 
+/** Two versions of one line. In long ones, the part around the first difference. */
+export function around(a: string, b: string, most: number): [string, string] {
+  let same = 0;
+  while (same < a.length && a[same] === b[same]) same++;
+  const from = Math.max(a.length, b.length) <= most ? 0 : Math.max(0, same - Math.floor(most / 4));
+  const cut = (text: string) => `${from > 0 ? "…" : ""}${text.slice(from, from + most)}${text.length > from + most ? "…" : ""}`;
+  return [cut(a), cut(b)];
+}
+
 const textOf = (entry: SetupEntry | null): string | null => {
   if (!entry) return "";
   if (entry.bytes.includes(0)) return null;

@@ -117,20 +117,26 @@ async function readShared(realHome: string, path: string, leftOut: LeftOut[]): P
 
 /** Whether the part about the user in AGENTS.md can be written: not behind a link, not damaged, not edited by the user. */
 async function canWriteBlock(realHome: string): Promise<boolean> {
-  if (await leadsToClaude(realHome, AGENTS)) return false;
   const text = decodeExactly((await readOrNull(join(realHome, AGENTS))) ?? new Uint8Array());
+  // The user made CLAUDE.md a link to this file later: the part stands there already, so its facts needn't move to the skill.
+  if (await leadsToClaude(realHome, AGENTS)) return text !== null && findPart(text, "about").part !== null;
   return text !== null && !findPart(text, "about").edited;
 }
 
-/** Whether a path, or the nearest folder above it that exists, really stands inside ~/.claude. */
+/** Whether a path, or the nearest folder above it that exists, is really one of Claude Code's: inside ~/.claude, or the file its CLAUDE.md leads to. */
 async function leadsToClaude(realHome: string, path: string): Promise<boolean> {
-  const claude = await realpath(join(realHome, ".claude")).catch(() => null);
-  if (!claude) return false;
+  const theirs = await claudePlaces(realHome);
   for (let at = join(realHome, path); at.length > realHome.length; at = dirname(at)) {
     const real = await realpath(at).catch(() => null);
-    if (real) return real === claude || real.startsWith(claude + sep);
+    if (real) return theirs.some((place) => real === place || real.startsWith(place + sep));
   }
   return false;
+}
+
+/** ~/.claude itself, and the file its CLAUDE.md leads to when that's a link. */
+async function claudePlaces(realHome: string): Promise<string[]> {
+  const root = join(realHome, ".claude");
+  return (await Promise.all([root, join(root, "CLAUDE.md")].map((path) => realpath(path).catch(() => null)))).filter((path) => path !== null);
 }
 
 function sharedFile(path: string, before: { bytes: Uint8Array | null; text: string }, after: string, why: string, runs: string[] = []): Change[] {

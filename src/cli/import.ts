@@ -1,22 +1,18 @@
 import type { Contents } from "../core/types.ts";
-import { gatherChats, HOW_TO_EXPORT, type Given } from "./chats.ts";
+import { gatherChats, HOW_TO_EXPORT, type Drafted, type Given } from "./chats.ts";
 import { refuse } from "./move.ts";
 import type { Job } from "./push.ts";
 import type { Part } from "./report.ts";
 import { review, showList, type Answers, type Draft } from "./review.ts";
-import { askOr } from "./terminal.ts";
+import { askOr, writeOr } from "./terminal.ts";
 import { count } from "./words.ts";
 
-interface Found extends Draft {
-  contents: Contents;
-  saved: number;
-  leftOut: number;
-}
+type Found = Draft & Drafted;
 /** Null contents: the user has to do something first, or said no. */
 export interface Imported extends Part {
   contents: Contents | null;
-  /** The user said yes to a list just now. */
-  agreed: boolean;
+  /** The store before this run, if the user said yes to a list just now. */
+  before: Contents | null;
 }
 
 const REQUEST = "List everything you remember about me, one thing on each line and word for word as you saved it. Write nothing else.";
@@ -25,7 +21,7 @@ const EXPORT_PAGE = "https://chatgpt.com/#settings/DataControls";
 /** From a ChatGPT export to accepted facts in the store: one list and one yes. */
 export async function importChats(job: Job, given: Given): Promise<Imported> {
   const { terminal, dry, store, yes } = job;
-  const stop = (needs: string[] = []): Imported => ({ contents: null, agreed: false, lines: [], needs });
+  const stop = (needs: string[] = []): Imported => ({ contents: null, before: null, lines: [], needs });
   const now = await store.read();
   if (now.clashes.length > 0 || now.factClashes) return stop(["Two computers changed the same things in your store. Nothing was read. Choose between them first with: hermitcrab push"]);
   const chats = await gatherChats(job, given, now, () => savedMemories(job, given.paste === true));
@@ -36,23 +32,25 @@ export async function importChats(job: Job, given: Given): Promise<Imported> {
   if (!chats.open) terminal.say("There's nothing new in it.");
   if (dry) {
     showList(last.decisions, new Map(), terminal);
-    return { contents: last.contents, agreed: false, lines: [], needs: [...chats.waiting, ...(chats.open ? [`Decide about ${count(last.decisions.length, "thing")} from your chats`] : [])] };
+    return { contents: last.contents, before: null, lines: [], needs: [...chats.waiting, ...(chats.open ? [`Decide about ${count(last.decisions.length, "thing")} from your chats`] : [])] };
   }
   if (chats.open) {
     const { draft, key } = await review(make, terminal, refuse, yes, new Map(), last);
     if (key === "n") {
-      terminal.say("Nothing was saved. What an AI found is kept on this computer until you decide: run this again.");
+      terminal.say(chats.isKept ? "Nothing was saved. What was found is kept on this computer until you decide: run this again." : "Nothing was saved.");
       return stop();
     }
     last = draft;
   }
-  const wrote = await chats.save(last.contents);
+  const wrote = await chats.save(last);
   return {
     contents: wrote ? await store.read() : now,
-    agreed: chats.open, needs: chats.waiting,
+    before: chats.open ? now : null, needs: chats.waiting,
     lines: [
       ...(chats.open || chats.waiting.length > 0 ? [["Saved", last.saved > 0 ? `${count(last.saved, "fact")}, each with your own words behind it` : "nothing"] satisfies [string, string]] : []),
-      ...(last.leftOut > 0 ? [["Left out", count(last.leftOut, "thing")] satisfies [string, string]] : []),
+      ...last.replaced.map(({ old, now: text }): [string, string] => ["Replaced", `"${old}" with "${text}", which you said later`]),
+      ...(last.leftOut > 0 ? [["Left out", `${count(last.leftOut, "thing")}. To see ${last.leftOut === 1 ? "it" : "them"} again: hermitcrab import chatgpt --again`] satisfies [string, string]] : []),
+      ...(last.later.length > 0 ? [["Next time", count(last.later.length, "thing")] satisfies [string, string]] : []),
     ],
   };
 }
@@ -70,7 +68,7 @@ async function savedMemories({ terminal, desktop, dry, yes }: Job, isAsked: bool
     if (key === "e" && !(await desktop.open(EXPORT_PAGE))) terminal.say(`That page is ${EXPORT_PAGE}`);
     if (key !== "m") return null;
   }
-  if (isAsked || !(await desktop.copy(REQUEST))) return terminal.write(`Paste what ChatGPT remembers about you, one thing on each line. An empty line ends it.\nTo get it, ask ChatGPT: "${REQUEST}"`);
+  if (isAsked || !(await desktop.copy(REQUEST))) return writeOr(terminal, "Nothing was saved.", `Paste what ChatGPT remembers about you, one thing on each line. An empty line ends it.\nTo get it, ask ChatGPT: "${REQUEST}"`);
   await desktop.open("https://chatgpt.com/");
   terminal.say("The request is on your clipboard. Paste it into a new chat in ChatGPT and send it. Then copy ChatGPT's answer.");
   for (;;) {

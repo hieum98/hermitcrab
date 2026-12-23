@@ -11,3 +11,10 @@
 - C3. Found while trying the real Claude Code: with an API key in the environment, reading would cost money although the question said "on your own plan". Now a plan goes before a key, a key is named in the question, `--yes` never uses one, and Codex's own reading (self-check R7) doesn't either. Three tests, seen failing first.
 - C3. The real Claude Code 2.1.356 ran the whole import against a made-up model: no tools in its request, and the fact with an invented quote was dropped. The real Codex does the same in the tests.
 - The links of Claude's desktop app and ChatGPT's settings page weren't opened: neither app is on this computer.
+- C8. Fresh review: 24 findings, all fixed but the two named below. 60 tests in `reviewed.test.ts`, 44 seen failing first. The reviewer's 18 unnoticed mutants led to most of the others.
+  - Worst: half a key could go to the AI, since long messages were cut before keys were taken out; many private things were suggested as "keep"; a check could mark facts as there that were never sent; a replacement that Claude ignored counted as done.
+  - R9 and R8 changed to what's built: the one said last is suggested, and a replaced fact is named in the report. "Ask me next time" was missing.
+  - C1 changed: facts the user turned down are saved too, in the personal half, or they'd come up in every run.
+  - Which words count as private is a list for English. Lines in other languages count as private when no AI judged them.
+  - Not changed: whatever the user copies after the request counts as ChatGPT's answer, since the list shows it before anything is saved. Canvas texts and tool output aren't in a chat's file: the report says "both sides as text".
+- After the review nobody but the builder looked at the fixes.

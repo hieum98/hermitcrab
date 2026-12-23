@@ -1,4 +1,4 @@
-<!-- from: spec.md@3905db2b core.md@9ffd184d brief.md@9a468a97 -->
+<!-- from: spec.md@eafbf0ad core.md@9ffd184d brief.md@9a468a97 -->
 # Tasks: Codex checks itself after a sync
 
 ## Milestone 1: one list, one yes, one report
@@ -14,4 +14,4 @@
 - [x] S6. Tests for R6 to R13, seen failing, locked.
 - [x] S7. Fixed rules, kept fixes. (R6, R9 to R11, R13)
 - [x] S8. Codex reads. (R7, R8, R12)
-- [ ] S9. Fresh review and its fixes.
+- [x] S9. Fresh review and its fixes.

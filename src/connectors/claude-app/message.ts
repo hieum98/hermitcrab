@@ -1,4 +1,5 @@
-import { say } from "../../core/match.ts";
+import { createHash } from "node:crypto";
+import { closeness, say, shapeOf, tidy } from "../../core/match.ts";
 import type { Fact } from "../../core/types.ts";
 
 // The message that asks Claude to remember something. No program can write into the memory of Claude's app, so the user
@@ -15,6 +16,9 @@ export interface Todo {
   /** What stands there now, for a change or a removal. */
   old?: string;
 }
+/** Tells one from another. A text that was edited since is something else to do. */
+export const todoKey = ({ gone, add, old }: Todo): string => createHash("sha256").update(JSON.stringify([gone, add?.id, add?.text, old])).digest("hex").slice(0, 16);
+
 export interface Message {
   text: string;
   todos: Todo[];
@@ -25,9 +29,27 @@ const MOST = 14_000;
 export const linkFor = (text: string): string => `claude://claude.ai/new?q=${encodeURIComponent(text)}`;
 export const fitsLink = (text: string): boolean => linkFor(text).length <= MOST;
 
-export const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
+export const flat = (text: string): string => text.replace(/\s+/g, " ").trim().toWellFormed();
+const isSame = (a: string, b: string): boolean => tidy(a) === tidy(b) || closeness(shapeOf(a), shapeOf(b)) === 1;
 /** Facts that hold everywhere. Claude's app knows no projects of the computer. */
 export const isForClaude = (fact: Fact): boolean => fact.status === "active" && fact.scope === "all";
+
+/** The same words under another id, as after a fact was removed and found again, are there already. Returns `there` with the ids of today. */
+export function withTodaysIds(facts: Fact[], there: There): There {
+  const wanted = facts.filter(isForClaude);
+  const texts = new Map(wanted.map((fact) => [fact.id, flat(say(fact))]));
+  const out = { ...there };
+  for (const fact of wanted) {
+    if (out[fact.id] !== undefined) continue;
+    const text = flat(say(fact));
+    // Not from a fact that still says the same itself.
+    const twin = Object.keys(out).find((id) => isSame(out[id] ?? "", text) && !isSame(texts.get(id) ?? "", text));
+    if (twin === undefined) continue;
+    delete out[twin];
+    out[fact.id] = text;
+  }
+  return out;
+}
 
 /** What's to do so that Claude knows the same as the store. */
 export function todosFor(facts: Fact[], there: There): Todo[] {

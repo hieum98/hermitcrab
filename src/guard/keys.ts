@@ -89,16 +89,24 @@ function keysIn(raw: string, note = false): string[] {
   return found;
 }
 
-/** `password:` with its value on the next line. */
-function isValueBelow(lines: string[], n: number): boolean {
+/** `password:` with its value on the next line. `note`: also "my wifi password:". */
+function isValueBelow(lines: string[], n: number, note = false): boolean {
   const above = (lines[n] ?? "").trim();
   const name = above.length > 80 ? "" : (/^\W*([A-Za-z][\w -]*?)\W*[:=]\W*$/.exec(above)?.[1] ?? "");
   const value = (lines[n + 1] ?? "").trim().replace(/^[`"'*]+|[`"'*]+$/g, "");
-  return IS_PASS.test(name) && /^\S{8,}$/.test(value) && /[0-9]/.test(value) && /[A-Za-z]/.test(value) && !isStandIn(value);
+  return IS_PASS.test(note ? (name.split(/\s+/).at(-1) ?? "") : name) && /^\S{8,}$/.test(value) && /[0-9]/.test(value) && /[A-Za-z]/.test(value) && !isStandIn(value);
 }
 
 /** The user can say that a line is no key. That doesn't count for the shapes above. */
 export const NOT_A_KEY = "hermitcrab:not-a-key";
+
+/** The numbers of all lines that look like they hold a key, by the stricter rule for memory. */
+export const noteLinesWithKey = (text: string): number[] => {
+  const lines = text.split(/\r?\n/);
+  return lines.flatMap((line, n) => (keysIn(line, true).length > 0 ? [n + 1] : isValueBelow(lines, n, true) ? [n + 1, n + 2] : []));
+};
+/** A private key as a whole, also when its end is missing. */
+export const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*-----|$)/g;
 
 function firstLine(text: string, note: boolean): number | null {
   const lines = text.split(/\r?\n/);

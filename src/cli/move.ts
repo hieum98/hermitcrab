@@ -24,7 +24,9 @@ interface Move extends Draft {
   agreed: Agreed | null;
   plan: Plan | null;
   saved: Saved;
-  changed: number;
+  changed: string[];
+  /** Lines that don't fit, left for the next time. */
+  open: number;
 }
 interface Saved {
   setup: number;
@@ -75,7 +77,7 @@ export async function move(job: Job, { from, to, onlyFit = false, again = false 
     const fitted = fit && !isEmpty(collected) ? await fit.fit(collected, answers) : null;
     const contents = fitted?.contents ?? collected;
     const given = fitted?.given ?? contents;
-    return { ...(await draftOf(job, fitted !== null, contents, given, [...(got?.decisions ?? []), ...(fitted?.decisions ?? [])], from ? "" : "- What was left out while collecting: see hermitcrab status")), agreed: got?.agreed ?? null, saved: got?.saved ?? NONE, changed: fitted?.changed ?? 0 };
+    return { ...(await draftOf(job, fitted !== null, contents, given, [...(got?.decisions ?? []), ...(fitted?.decisions ?? [])], from ? "" : "- What was left out while collecting: see hermitcrab status")), agreed: got?.agreed ?? null, saved: got?.saved ?? NONE, changed: fitted?.changed ?? [], open: fitted?.open ?? 0 };
   };
 
   const first = await make(new Map());
@@ -113,15 +115,25 @@ export async function move(job: Job, { from, to, onlyFit = false, again = false 
     else if (gathered?.open) terminal.say("\nNothing was saved.");
     if (key === "y") await write(job, draft, outcome);
     else terminal.say("Nothing was written to Codex.");
+    if (key === "y" && draft.open > 0) waiting.push(waits(draft.open));
   }
 
-  if (fit && job.ai && (onlyFit || (outcome.plans.length > 0 && !(await fit.wasRead(await givenOf(fit, outcome.contents)))))) await secondLook(job, fit, outcome);
+  if (fit && job.ai && !isEmpty(outcome.contents)) {
+    const since = await fit.openSince(await givenOf(fit, outcome.contents));
+    if (onlyFit ? since !== 0 || again : outcome.plans.length > 0 && since === null) await secondLook(job, fit, outcome);
+    else if (onlyFit) outcome.read = "Codex read this text before, and nothing is open.";
+    else if (since) {
+      waiting.push(waits(since));
+      if (!outcome.wrote && outcome.plans.length === 0) terminal.say(waits(since));
+    }
+  }
   if (outcome.plans.length > 0) outcome.checked = await checkArrived(job, outcome.contents);
   if (outcome.wrote || outcome.plans.length > 0) report(job, outcome);
   else if (outcome.read && onlyFit) terminal.say(outcome.read);
   return waiting.length > 0 || (outcome.checked?.problems.length ?? 0) > 0;
 }
 
+const waits = (n: number) => `${count(n, "line")} ${n === 1 ? "doesn't" : "don't"} fit Codex and ${n === 1 ? "waits" : "wait"} for your choice: hermitcrab check`;
 const NONE: Saved = { setup: 0, facts: 0, changed: 0 };
 const givenOf = async (fit: Fitter, contents: Contents) => (await fit.fit(contents, new Map(), [])).given;
 
@@ -143,11 +155,18 @@ async function draftOf(job: Job, toCodex: boolean, contents: Contents, given: Fi
 }
 
 async function write(job: Job, { plan, changed }: Pick<Move, "plan" | "changed">, outcome: Outcome): Promise<void> {
-  outcome.changed += changed;
   if (!plan || plan.changes.length === 0) return;
+  // Only what really gets written counts: a file the user edited stays as it is.
+  outcome.changed += changed.filter((place) => plan.changes.some(({ path }) => path.startsWith(targetOf(place)) || (place.startsWith("fact:") && path.startsWith(".agents/skills/about-")))).length;
   await applyPlan(plan, { home: job.home, machine: job.machine });
   outcome.plans.push(plan);
   outcome.leftOut = [...outcome.leftOut, ...plan.leftOut];
+}
+
+/** Where in Codex a part of the setup goes. */
+function targetOf(place: string): string {
+  const [folder, name = ""] = place.replace(/\.md$/, "").split("/");
+  return folder === "skills" || folder === "commands" ? `.agents/skills/${name}` : folder === "subagents" ? `.codex/agents/${name}.toml` : ".codex/AGENTS.md";
 }
 
 /** Saves what the user decided about lines that don't fit. Returns whether that was new. */
@@ -169,20 +188,24 @@ async function secondLook(job: Job, fit: Fitter, outcome: Outcome): Promise<void
     return;
   }
   outcome.read = found.length === 0 ? "Codex read them, and named no line it can't follow." : `Codex named ${count(found.length, "line")} it can't follow as written.`;
+  let open = found.length;
   if (found.length > 0 && job.yes) outcome.waiting.push(`Codex named ${count(found.length, "line")} it can't follow as written. To choose what it gets instead: hermitcrab check`);
   if (found.length > 0 && !job.yes) {
     const make = async (answers: Answers): Promise<Move> => {
       const fitted = await fit.fit(outcome.contents, answers, found);
-      return { ...(await draftOf(job, true, fitted.contents, fitted.given, fitted.decisions, "")), agreed: null, saved: NONE, changed: fitted.changed };
+      return { ...(await draftOf(job, true, fitted.contents, fitted.given, fitted.decisions, "")), agreed: null, saved: NONE, changed: fitted.changed, open: fitted.open };
     };
-    const { draft, key } = await review(make, terminal, refuse, false);
+    const stopped = outcome.plans.length > 0 ? "What was saved and written before this list stays. To take back what was written: hermitcrab undo" : outcome.wrote ? "What was saved before this list stays." : CLOSE;
+    const { draft, key } = await review(make, terminal, refuse, false, new Map(), undefined, stopped);
     if (key !== "n") {
       outcome.contents = draft.contents;
       outcome.wrote = (await saveFixes(job, draft.contents)) || outcome.wrote;
       if (key === "y") await write(job, draft, outcome);
+      open = draft.open;
     }
+    if (open > 0) outcome.waiting.push(waits(open));
   }
-  await fit.remember(await givenOf(fit, outcome.contents));
+  await fit.remember(await givenOf(fit, outcome.contents), open);
 }
 
 /** Asks what has no good suggestion, before the list. */

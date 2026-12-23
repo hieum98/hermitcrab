@@ -1,7 +1,7 @@
 import { noteWithKey, takeOutKeys } from "../../guard/scanner.ts";
 import { Kind } from "../../core/types.ts";
 import { jsonIn, type Reader } from "../reader.ts";
-import { isPrivate, type ChatFact } from "./rules.ts";
+import { holdsIdNumber, isPrivate, type ChatFact } from "./rules.ts";
 import type { Chat } from "./types.ts";
 
 /** The most characters of chats in one request. */
@@ -30,13 +30,14 @@ END`;
 /** Of a longer message only this much of its start and its end is read. It's most likely a pasted file. */
 const END = 4000;
 const ends = (text: string) => (text.length > 2 * END ? `${text.slice(0, END)}\n(...)\n${text.slice(-END)}` : text);
-/** What an AI would read of a chat: the user's own messages. */
-export const ownWords = (chat: Chat): string => chat.messages.filter((m) => m.role === "user").map((m) => ends(m.text)).join("\n\n");
+/** About how much an AI would read of a chat. */
+export const sizeOf = (chat: Chat): number => chat.messages.reduce((n, m) => n + (m.role === "user" ? Math.min(m.text.length, 2 * END) : 0), 0);
 
-/** The same, with every key taken out. */
+/** What an AI reads of a chat: the user's own messages. Every key goes before a long one is cut, since half a key isn't known as one. */
 async function wordsOf(chat: Chat): Promise<string> {
+  const words = await Promise.all(chat.messages.filter((m) => m.role === "user").map(async (m) => ends(await takeOutKeys(m.text, true))));
   // A line that looks like the start of a chat or the end of the text can't pass for one.
-  return (await takeOutKeys(ownWords(chat))).replace(/^(CHAT |BEGIN$|END$)/gm, " $1");
+  return words.join("\n\n").replace(/^(CHAT |BEGIN$|END$)/gm, " $1");
 }
 
 export interface Part {
@@ -69,26 +70,37 @@ export async function partsOf(chats: readonly Chat[]): Promise<Part[]> {
   return now.text ? [...parts, now] : parts;
 }
 
+/** Signs that a terminal wouldn't show, but for two that emoji and some languages need. */
+const UNSEEN = /(?![\n\t\u200c\u200d])[\p{Cc}\p{Cf}]/u;
 const flat = (text: string) => text.normalize("NFKC").replace(/[’‘]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
 /** Whether these are the user's own words in this chat. Only spaces and the shape of quote marks may differ. */
 export const isQuoted = (quote: string, chat: Chat): boolean => flat(quote).length >= 8 && chat.messages.some((m) => m.role === "user" && flat(m.text).includes(flat(quote)));
 
-/** Has the user's own AI find facts. `done` is called after each request. Returns false when the AI stopped before the end. */
-export async function factsByAI(parts: Part[], reader: Reader, done: (facts: ChatFact[], chats: Chat[]) => Promise<void>): Promise<boolean> {
+/**
+ * Has the user's own AI find facts. `done` is called after each request. When an answer can't be used, its chats are read
+ * again in smaller parts, and one alone that still gives none is `isLost`. Returns false when the AI stopped before the end.
+ */
+export async function factsByAI(parts: Part[], reader: Reader, done: (facts: ChatFact[], chats: Chat[], isLost: boolean) => Promise<void>): Promise<boolean> {
   const queue = [...parts];
   let isWhole = true;
   let last: Promise<void> = Promise.resolve();
   const work = async () => {
     for (let part = queue.shift(); part && isWhole; part = queue.shift()) {
-      const got = jsonIn(await reader.read(ask(part.text), SCHEMA)) as { facts?: unknown } | null;
-      if (!Array.isArray(got?.facts)) {
-        isWhole = false;
+      const answer = await reader.read(ask(part.text), SCHEMA);
+      if (answer === null) {
+        isWhole = false; // a limit was reached, or there's no network
         return;
       }
-      const facts: ChatFact[] = [];
-      for (const raw of got.facts) facts.push(...(await check(raw as Record<string, unknown> | null, part.names)));
+      const got = jsonIn(answer) as { facts?: unknown } | null;
       const { chats: read } = part;
-      last = last.then(() => done(facts, read)); // one after the other, since it writes
+      if (!Array.isArray(got?.facts) && read.length > 1) {
+        const half = Math.ceil(read.length / 2);
+        queue.unshift(...(await partsOf(read.slice(0, half))), ...(await partsOf(read.slice(half))));
+        continue;
+      }
+      const facts: ChatFact[] = [];
+      for (const raw of Array.isArray(got?.facts) ? got.facts : []) facts.push(...(await check(raw as Record<string, unknown> | null, part.names)));
+      last = last.then(() => done(facts, read, !Array.isArray(got?.facts))); // one after the other, since it writes
       await last;
     }
   };
@@ -100,7 +112,8 @@ export async function factsByAI(parts: Part[], reader: Reader, done: (facts: Cha
 async function check(raw: Record<string, unknown> | null, chats: Map<string, Chat>): Promise<ChatFact[]> {
   const [text, quote, id] = [raw?.text, raw?.quote, raw?.chat].map((value) => (typeof value === "string" ? value.trim() : ""));
   const chat = chats.get((id ?? "").replace(/^CHAT /, ""));
-  if (!chat || !text || !quote || text.length > 500 || quote.length > 1000 || !isQuoted(quote, chat) || (await noteWithKey(`${text}\n${quote}`))) return [];
+  if (!chat || !text || !quote || text.length > 500 || quote.length > 1000 || !isQuoted(quote, chat) || UNSEEN.test(text) || holdsIdNumber(`${text}\n${quote}`) || (await noteWithKey(`${text}\n${quote}`))) return [];
+
   const kind = Kind.safeParse(raw?.kind).data ?? "fact";
   const said = chat.messages.find((m) => m.role === "user" && flat(m.text).includes(flat(quote)));
   return [{ text: flat(text), kind, chat: chat.id, title: chat.title, date: (said?.createdAt ?? chat.createdAt)?.slice(0, 10) ?? "", quote: flat(quote), isPrivate: raw?.private === true || isPrivate(`${text} ${quote}`, kind) }];

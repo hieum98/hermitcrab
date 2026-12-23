@@ -51,6 +51,14 @@ export interface Comparison {
   draft(): { next: Pick<Contents, "setup" | "keys" | "facts">; agreed: Agreed };
 }
 
+/** A new fact keeps its id while the user goes through the list, so that answers about it still find it. */
+const ids = new WeakMap<Found, string>();
+const idFor = (item: Found): string => {
+  const id = ids.get(item) ?? randomUUID();
+  ids.set(item, id);
+  return id;
+};
+
 const print = (fact: Pick<Fact, "text" | "under">) => createHash("sha256").update(tidy(say(fact))).digest("hex").slice(0, 16);
 const fileOf = (ref: string) => ref.replace(/#[^#]*$/, "");
 const NEWER = " (your store has a newer version)";
@@ -220,14 +228,14 @@ function compareFacts(memory: Memory, store: Contents, last: Agreed | null, toda
     // The heading was part of the line the user replaced.
     const { under: __, ...bare } = found;
     const rest = own === undefined ? found : { ...bare, text: own };
-    const id = twin?.id ?? randomUUID();
+    const id = twin?.id ?? idFor(item);
     if (!twin) next.set(id, { id, ...rest, scope, home: "personal", status: "active", sources: [source], approved: today, updated: today, replaces: [] });
     link(id, item);
     return id;
   };
   const refuse = (item: Found) => {
     const { source, project: _, ...rest } = item;
-    const id = randomUUID();
+    const id = idFor(item);
     next.set(id, { id, ...rest, home: "personal", status: "rejected", sources: [source], approved: null, updated: today, replaces: [] });
     decided.set(keyOf(item), { fact: null });
   };

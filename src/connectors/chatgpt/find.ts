@@ -11,6 +11,8 @@ export interface FoundExport {
   path: string;
   name: string;
   export: ChatExport;
+  /** Newer files that look like an export but are damaged. */
+  damaged: string[];
 }
 
 /** Reads an export at a path the user gave. Throws ExportError when it's none. */
@@ -18,19 +20,21 @@ export async function readExport(path: string): Promise<FoundExport> {
   const info = await stat(path).catch(() => null);
   if (!info?.isFile()) throw new ExportError("bad_export", `There's no file at ${path}.`);
   if (info.size > GB) throw new ExportError("too_large", "The export is larger than 1 GB, which this version doesn't read.");
-  return { path, name: basename(path), export: readChatGPTExport(new Uint8Array(await readFile(path)), { maxBytes: GB }) };
+  return { path, name: basename(path), damaged: [], export: readChatGPTExport(new Uint8Array(await readFile(path)), { maxBytes: GB }) };
 }
 
 /** The newest ChatGPT export in the Downloads folder. Null when there's none. */
 export async function findExport(home: string): Promise<FoundExport | null> {
   const folder = join(home, "Downloads");
-  const files = await Promise.all((await readdir(folder).catch(() => [])).filter((name) => /\.zip$/i.test(name) || name === "conversations.json").map(async (name) => ({ path: join(folder, name), time: (await stat(join(folder, name)).catch(() => null))?.mtimeMs ?? 0 })));
-  for (const { path } of files.sort((a, b) => b.time - a.time).slice(0, MOST)) {
+  const files = await Promise.all((await readdir(folder).catch(() => [])).filter((name) => /\.zip$/i.test(name) || name === "conversations.json").map(async (name) => ({ path: join(folder, name), info: await stat(join(folder, name)).catch(() => null) })));
+  const damaged: string[] = [];
+  for (const { path } of files.filter(({ info }) => info?.isFile()).sort((a, b) => (b.info?.mtimeMs ?? 0) - (a.info?.mtimeMs ?? 0)).slice(0, MOST)) {
     if (path.endsWith(".zip") && !(await mayHoldChats(path))) continue;
     try {
-      return await readExport(path);
+      return { ...(await readExport(path)), damaged };
     } catch (error) {
-      if (!(error instanceof ExportError) || error.code === "too_large") throw error; // another AI's export, or a cut-off one
+      if (!(error instanceof ExportError) || error.code === "too_large") throw error;
+      if (error.code === "corrupt_zip" || / is not JSON\.$/.test(error.message)) damaged.push(basename(path)); // else another AI's export
     }
   }
   return null;

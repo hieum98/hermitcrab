@@ -1,4 +1,4 @@
-<!-- from: spec.md@78c82049 core.md@583283ce brief.md@d41f2b93 -->
+<!-- from: spec.md@438ed4a2 core.md@583283ce brief.md@d41f2b93 -->
 # Tasks: ChatGPT chats to Claude
 
 ## Milestone 1: from the export to facts
@@ -11,4 +11,4 @@
 - [x] C5. Tests for R11 to R16, seen failing, locked.
 - [x] C6. The message, the desktop, the check. (R11, R13, R14, R16)
 - [x] C7. Whole chats, and the same facts in Codex. (R12, R15)
-- [ ] C8. Fresh review of both features and its fixes.
+- [x] C8. Fresh review of both features and its fixes.

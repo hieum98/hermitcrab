@@ -31,6 +31,7 @@ After a sync the user knows that everything arrived, and which lines don't fit C
   - all loaded -> "Codex loaded 4 rules, 2 skills, 1 server and 35 facts."
   - `AGENTS.override.md` hides the instructions -> says so, names that file, and exits with code 2.
   - Property: for any setup, each item written is reported once, as loaded or not.
+  - The store went on since, or a file in Codex was changed or taken away -> says so, and how to bring it.
 - R2. WHEN a server was written, THE SYSTEM SHALL check that Codex lists it, that its program is on this computer and that the variables it needs are set. It never starts the server and never shows a value.
   - server `gh`, `GITHUB_TOKEN` not set -> "gh needs GITHUB_TOKEN, which isn't set here."
 - R3. IF Codex isn't installed, fails, or takes over 30 seconds, THE SYSTEM SHALL say that the check couldn't run. It never reports success then, and keeps what was written.
@@ -56,6 +57,7 @@ After a sync the user knows that everything arrived, and which lines don't fit C
 - C1. The full text is checked. Long instructions go to Codex in parts, and every line is in one part.
 - C2. Codex sees only what it already reads at every start: its own instructions, skills and facts about the user.
 - C3. No new package.
+- C4. Codex reads by itself only on the user's plan. With an API key it says that it didn't, since that costs money.
 
 ## Out of scope
 Starting servers to see if they work; checking project folders; changing Claude Code's files; fixing without asking.

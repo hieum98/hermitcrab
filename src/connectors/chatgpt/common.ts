@@ -31,7 +31,7 @@ export function toIso(value: unknown): string | null {
   return new Date(ms).toISOString();
 }
 
-/** Trims a text. It's never cut, however long it is. */
-export const clean = (text: string): string => text.replace(/\r\n?/g, "\n").trim();
+/** Trims a text, and puts a sign in place of half an emoji, which couldn't go into a link. It's never cut, however long it is. */
+export const clean = (text: string): string => text.replace(/\r\n?/g, "\n").trim().toWellFormed();
 
 export const str = (value: unknown): string => (typeof value === "string" ? value : "");

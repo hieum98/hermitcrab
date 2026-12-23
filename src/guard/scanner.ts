@@ -1,6 +1,6 @@
 import { lintSource } from "@secretlint/core";
 import { builtinRules } from "@secretlint/core/builtin";
-import { hideKeys, lineWithKey, noteHoldsKey } from "./keys.ts";
+import { hideKeys, lineWithKey, noteHoldsKey, noteLinesWithKey, PRIVATE_KEY } from "./keys.ts";
 
 // Secretlint knows many services' keys by their shape. Our own rules know what people write around a password.
 
@@ -26,9 +26,10 @@ export async function keyLine(text: string): Promise<number | null> {
 /** The same for a line of memory. */
 export const noteWithKey = async (text: string): Promise<boolean> => noteHoldsKey(text) || (await scanForKeys(text)).length > 0;
 
-/** A text without its keys: ones we know by their form go, and a line where Secretlint sees one goes as a whole. */
-export async function takeOutKeys(text: string): Promise<string> {
-  const lines = hideKeys(text).split("\n");
-  for (const n of await scanForKeys(lines.join("\n"))) lines[n - 1] = "(left out, it looks like a key)";
+/** A text without its keys: ones we know by their form go, and a line where Secretlint sees one goes as a whole. `strict` is for text on its way to an AI. */
+export async function takeOutKeys(text: string, strict = false): Promise<string> {
+  const lines = hideKeys(text.replace(PRIVATE_KEY, GONE)).split("\n");
+  for (const n of [...(await scanForKeys(lines.join("\n"))), ...(strict ? noteLinesWithKey(lines.join("\n")) : [])]) lines[n - 1] = GONE;
   return lines.join("\n");
 }
+const GONE = "(left out, it looks like a key)";

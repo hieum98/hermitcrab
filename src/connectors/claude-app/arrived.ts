@@ -16,26 +16,45 @@ export function answerIn(text: string): string | null {
 }
 
 export interface Arrived {
+  /** As the user accepted it, or gone as it should be. */
   there: Todo[];
-  /** Not found, or still there although it should be gone. */
   missing: Todo[];
+  /** In other words. */
   different: { todo: Todo; reads: string }[];
+  /** What should be gone and still stands there. */
+  lingering: { todo: Todo; old: string }[];
 }
 
-/** Looks for each line in what Claude says it remembers. */
-export function whatArrived(todos: Todo[], memory: string): Arrived {
+/** Looks for each line in what Claude says it remembers. `others` are more texts that should stand there. */
+export function whatArrived(todos: Todo[], memory: string, others: string[]): Arrived {
   const lines = memory.split("\n").map((line) => line.trim().replace(/^(?:[-*•#]+|\d+[.)])\s+/, "").replace(/^\[?\d{4}-\d\d-\d\d\]?[\s:–-]*/, "")).filter(Boolean);
   // An export of Claude's memory is written in paragraphs.
   const known = [...new Set([...lines, ...lines.flatMap((line) => line.split(/(?<=[.!?])\s+/))])].map((text) => ({ text, shape: shapeOf(text) }));
-  const got: Arrived = { there: [], missing: [], different: [] };
+  const best = (text: string) => {
+    const shape = shapeOf(text);
+    return known.map((k) => ({ text: k.text, share: closeness(shape, k.shape) })).sort((a, b) => b.share - a.share)[0] ?? { text: "", share: 0 };
+  };
+  /** A line with all the words of a short one: "The user likes rye bread a lot" still says "Likes rye bread". */
+  const holding = (text: string) => {
+    const words = shapeOf(text).words;
+    const line = words.length > 1 && known.find(({ shape }) => words.every((word) => shape.words.includes(word)));
+    return line ? { text: line.text, share: 1 } : null;
+  };
+  const wanted = [...others, ...todos.flatMap((todo) => (todo.add ? [todo.add.text] : []))].map(shapeOf);
+  const got: Arrived = { there: [], missing: [], different: [], lingering: [] };
   for (const todo of todos) {
-    const shape = shapeOf(todo.add?.text ?? todo.old ?? "");
-    const [best] = known.map((k) => ({ text: k.text, share: closeness(shape, k.shape) })).sort((a, b) => b.share - a.share);
-    const isThere = best?.share === 1;
-    if (!todo.add) (isThere ? got.missing : got.there).push(todo);
-    else if (isThere) got.there.push(todo);
-    else if (best && best.share > 0) got.different.push({ todo, reads: best.text });
-    else got.missing.push(todo);
+    const old = todo.old === undefined ? null : (holding(todo.old) ?? best(todo.old));
+    // A line that fits something else better isn't the old one.
+    const isOldThere = old !== null && old.share > 0 && !wanted.some((shape) => closeness(shape, shapeOf(old.text)) === 1 || closeness(shape, shapeOf(old.text)) > old.share);
+    if (isOldThere) got.lingering.push({ todo, old: todo.old ?? "" });
+    if (!todo.add) {
+      if (!isOldThere) got.there.push(todo);
+      continue;
+    }
+    const now = best(todo.add.text);
+    if (now.share === 1) got.there.push(todo);
+    else if (now.share > 0 && !(isOldThere && now.text === old?.text)) got.different.push({ todo, reads: now.text });
+    else if (!isOldThere) got.missing.push(todo);
   }
   return got;
 }

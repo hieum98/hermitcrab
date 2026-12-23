@@ -9,6 +9,8 @@ export interface Reader {
   name: "Claude Code" | "Codex";
   /** It runs on an API key, so each request costs money. */
   costs: boolean;
+  /** Another address than the maker's, that everything would go through. */
+  through?: string;
   /** Its answer, or null when it failed. `schema` is the shape the answer should have. */
   read(prompt: string, schema: object): Promise<string | null>;
 }
@@ -36,12 +38,19 @@ export interface SignIn {
   costs: boolean;
 }
 
+/** A plan that the user pays anyway. Anything else, also a way in that this version doesn't know, may cost money for each request. */
+function isPlan(out: string): boolean {
+  const how = /"authMethod":\s*"([^"]*)"/.exec(out)?.[1];
+  const where = /"apiProvider":\s*"([^"]*)"/.exec(out)?.[1];
+  return (how === undefined ? !/\bapi[ _]key\b/i.test(out) : /^(?:claude\.ai|oauth)/i.test(how)) && (where === undefined || where === "firstParty");
+}
+
 /** How a program is signed in. An API key in the environment is used only when there's no other way in. Null: it isn't signed in. */
 export async function signInOf(program: string, args: string[], home: string, env: NodeJS.ProcessEnv): Promise<SignIn | null> {
-  const { ANTHROPIC_API_KEY: _, OPENAI_API_KEY: __, CODEX_API_KEY: ___, ...bare } = env;
+  const { ANTHROPIC_API_KEY: _, ANTHROPIC_AUTH_TOKEN: _1, OPENAI_API_KEY: _2, CODEX_API_KEY: _3, ...bare } = env;
   for (const one of [bare, env]) {
     const out = await withTempHome((empty) => runProgram(program, args, { cwd: empty, env: { ...one, HOME: home }, seconds: 30, all: true }));
-    if (out !== null) return { env: one, costs: /\bapi[ _]key\b|"apiProvider":\s*"(?!firstParty")/i.test(out) };
+    if (out !== null) return { env: one, costs: !isPlan(out) };
   }
   return null;
 }
@@ -58,7 +67,7 @@ async function claudeReader(home: string, env: NodeJS.ProcessEnv): Promise<Reade
   if (claude && signIn) {
     const here = { ...signIn.env, HOME: home };
     return {
-      name: "Claude Code", costs: signIn.costs,
+      name: "Claude Code", costs: signIn.costs, ...(signIn.env.ANTHROPIC_BASE_URL && { through: signIn.env.ANTHROPIC_BASE_URL.replace(/^https?:\/\//, "").replace(/^[^@/]*@/, "").replace(/\/.*$/, "") }),
       read: async (prompt, schema) => {
         const out = await withTempHome((empty) => runProgram(claude, CLAUDE_ONLY_READS, { cwd: empty, env: here, input: `${prompt}\n\nAnswer with JSON alone, in this shape:\n${JSON.stringify(schema)}`, seconds: SECONDS }));
         try {

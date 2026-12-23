@@ -84,7 +84,7 @@ export async function run(args: string[], world: World): Promise<number> {
       const machine = machineFolder(world.env, world.platform, world.home);
       const yes = given.yes === true;
       const dry = !canWrite || given.dryRun === true || (!terminal.interactive && !yes);
-      const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), dry, yes, ai: usesAi !== "" && given.ai !== false, env: world.env, desktop: desktop(world.platform, world.env, world.home) };
+      const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), now: world.now.toISOString(), dry, yes, ai: usesAi !== "" && given.ai !== false, env: world.env, desktop: desktop(world.platform, world.env, world.home) };
       checkFolders(world);
       code = dry ? await look(job, (j) => fn(j, given, command.args)) : await withLock(machine, async () => {
         const finished = await finishCutOff(job);
@@ -116,13 +116,12 @@ export async function run(args: string[], world: World): Promise<number> {
     const waits = await move(job, { from: "claude-code" });
     const contents = await job.store.read();
     if (waits) return NEEDS_USER;
-    const agreed = JSON.stringify(contents.version) !== JSON.stringify(before.version);
-    return sayReport(terminal, [await toClaude(job, contents, { agreed })]) ? NEEDS_USER : DONE;
+    return sayReport(terminal, [await toClaude(job, contents, { before })]) ? NEEDS_USER : DONE;
   }, [from("claude-code", "chatgpt").makeOptionMandatory(), to()], true, READS));
   const portChats = async (job: Job, given: Given): Promise<number> => {
     const got = await importChats(job, {});
     if (!got.contents) return sayReport(terminal, [got]) ? NEEDS_USER : DONE;
-    if (given.to === "claude-app") return sayReport(terminal, [got, await toClaude(job, got.contents, { agreed: got.agreed })]) ? NEEDS_USER : DONE;
+    if (given.to === "claude-app") return sayReport(terminal, [got, await toClaude(job, got.contents, { ...(got.before && { before: got.before }) })]) ? NEEDS_USER : DONE;
     const waits = sayReport(terminal, [got]);
     return isEmpty(got.contents) ? DONE : Math.max(waits ? NEEDS_USER : DONE, await pull(job, got.contents, given));
   };
@@ -146,7 +145,11 @@ export async function run(args: string[], world: World): Promise<number> {
       return NEEDS_USER;
     }
     terminal.say([checked.summary, ...[...checked.problems, ...checked.notes].filter((line) => line !== checked.summary).map((line) => `- ${line}`)].join("\n"));
-    const waits = contents.clashes.length === 0 && !contents.factClashes && (await move(job, { to: "codex", onlyFit: true, again: again === true }, contents));
+    if (contents.clashes.length > 0 || contents.factClashes) {
+      terminal.say("Two computers changed the same things in your store, so nobody looked for lines that don't fit. Choose between them first with: hermitcrab push");
+      return NEEDS_USER;
+    }
+    const waits = await move(job, { to: "codex", onlyFit: true, again: again === true }, contents);
     return checked.ran && checked.problems.length === 0 && !waits ? DONE : NEEDS_USER;
   }, [new Option("--of <ai>", "the AI to look at").choices(["codex", "claude-app"]).default("codex"), new Option("--again", "bring back the lines you decided about earlier")], true, READS));
   program.addCommand(act("status", "show what changed, and write nothing", async (job) => {
@@ -155,10 +158,10 @@ export async function run(args: string[], world: World): Promise<number> {
     if (!isEmpty(contents) && contents.clashes.length === 0 && !contents.factClashes) await move(job, { to: "codex" }, contents);
     return DONE;
   }, [], false));
-  program.addCommand(act("import", "find facts about you in your chats, and save what you accept", async (job, { paste }, [, path]) => {
-    const got = await importChats(job, { ...(paste && { paste }), ...(path && { file: resolve(path) }) });
-    return sayReport(terminal, [got], got.agreed ? ["To bring them along: hermitcrab pull --to claude-app, or --to codex"] : []) ? NEEDS_USER : DONE;
-  }, [new Option("--paste", "paste a list of what the AI remembers about you")], true, READS)
+  program.addCommand(act("import", "find facts about you in your chats, and save what you accept", async (job, { paste, again }, [, path]) => {
+    const got = await importChats(job, { ...(paste && { paste }), ...(again && { again }), ...(path && { file: resolve(path) }) });
+    return sayReport(terminal, [got], got.before ? ["To bring them along: hermitcrab pull --to claude-app, or --to codex"] : []) ? NEEDS_USER : DONE;
+  }, [new Option("--paste", "paste a list of what the AI remembers about you"), new Option("--again", "read chats that were settled before once more")], true, READS)
     .addArgument(new Argument("<ai>", "where the chats come from").choices(["chatgpt"])).argument("[file]", "the export, if it isn't in your Downloads folder"));
   program.addCommand(act("chats", "bring whole chats from ChatGPT to Claude, as files", (job, { file: folder, export: path }, words) => done(wholeChats(job, words, { ...(folder && { file: resolve(folder) }), ...(path && { export: resolve(path) }) })), [new Option("--file <folder>", "only write the files, into this folder"), new Option("--export <file>", "the export, if it isn't in your Downloads folder")])
     .argument("[words...]", "words from the title"));

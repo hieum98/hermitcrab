@@ -1,4 +1,4 @@
-<!-- from: spec.md@78c82049 core.md@583283ce brief.md@d41f2b93 -->
+<!-- from: spec.md@438ed4a2 core.md@583283ce brief.md@d41f2b93 -->
 # Plan: ChatGPT chats to Claude
 
 No new packages. The text rules come from foxpack (MIT, in NOTICE already).

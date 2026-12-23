@@ -65,7 +65,18 @@ export function desktop(platform: string, env: NodeJS.ProcessEnv, home: string):
       const path = await findProgram(name, env);
       return Boolean(path && (await runProgram(path, args, { cwd, env: here, seconds: SECONDS }))?.trim());
     },
-    open: async (link) => (await first(calls?.open ?? [], (path, args) => tell(path, [...args, link], ""))) ?? false,
+    // Some programs that open a link run on for as long as what they opened. So one that's still there after a while did its work.
+    open: async (link) => (await first(calls?.open ?? [], (path, args) => new Promise<true | null>((resolve) => {
+      const child = spawn(path, [...args, link], { cwd, env: here, stdio: "ignore", detached: platform !== "win32" });
+      child.unref();
+      const soon = setTimeout(() => resolve(true), 2500);
+      const end = (is: true | null) => {
+        clearTimeout(soon);
+        resolve(is);
+      };
+      child.on("error", () => end(null));
+      child.on("exit", (code) => end(code === 0 ? true : null));
+    }))) ?? false,
     copy: async (text) => (await first(calls?.copy ?? [], (path, args) => tell(path, args, text))) ?? false,
     paste: () => first(calls?.paste ?? [], (path, args) => runProgram(path, args, { cwd, env: here, seconds: SECONDS })),
   };
