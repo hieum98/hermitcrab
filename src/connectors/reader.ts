@@ -7,6 +7,8 @@ import { listModels, pickModels } from "./codex/models.ts";
 /** The user's own AI, started so that it can only read what it's given and answer. */
 export interface Reader {
   name: "Claude Code" | "Codex";
+  /** It runs on an API key, so each request costs money. */
+  costs: boolean;
   /** Its answer, or null when it failed. `schema` is the shape the answer should have. */
   read(prompt: string, schema: object): Promise<string | null>;
 }
@@ -29,14 +31,34 @@ export async function runCodexReader(program: string, home: string, env: NodeJS.
   });
 }
 
-/** Claude Code if it's here and signed in, else Codex, else nobody. */
+export interface SignIn {
+  env: NodeJS.ProcessEnv;
+  costs: boolean;
+}
+
+/** How a program is signed in. An API key in the environment is used only when there's no other way in. Null: it isn't signed in. */
+export async function signInOf(program: string, args: string[], home: string, env: NodeJS.ProcessEnv): Promise<SignIn | null> {
+  const { ANTHROPIC_API_KEY: _, OPENAI_API_KEY: __, CODEX_API_KEY: ___, ...bare } = env;
+  for (const one of [bare, env]) {
+    const out = await withTempHome((empty) => runProgram(program, args, { cwd: empty, env: { ...one, HOME: home }, seconds: 30, all: true }));
+    if (out !== null) return { env: one, costs: /\bapi[ _]key\b|"apiProvider":\s*"(?!firstParty")/i.test(out) };
+  }
+  return null;
+}
+
+/** Claude Code if it's here and signed in, else Codex, else nobody. A plan goes before an API key. */
 export async function findReader(home: string, env: NodeJS.ProcessEnv): Promise<Reader | null> {
-  const here = { ...env, HOME: home };
-  const isIn = (program: string, args: string[]) => withTempHome((empty) => runProgram(program, args, { cwd: empty, env: here, seconds: 30 })).then((out) => out !== null);
+  const readers = [await claudeReader(home, env), await codexReader(home, env)].filter((reader) => reader !== null);
+  return readers.find((reader) => !reader.costs) ?? readers[0] ?? null;
+}
+
+async function claudeReader(home: string, env: NodeJS.ProcessEnv): Promise<Reader | null> {
   const claude = await findProgram("claude", env);
-  if (claude && (await isIn(claude, ["auth", "status"]))) {
+  const signIn = claude && (await signInOf(claude, ["auth", "status"], home, env));
+  if (claude && signIn) {
+    const here = { ...signIn.env, HOME: home };
     return {
-      name: "Claude Code",
+      name: "Claude Code", costs: signIn.costs,
       read: async (prompt, schema) => {
         const out = await withTempHome((empty) => runProgram(claude, CLAUDE_ONLY_READS, { cwd: empty, env: here, input: `${prompt}\n\nAnswer with JSON alone, in this shape:\n${JSON.stringify(schema)}`, seconds: SECONDS }));
         try {
@@ -48,12 +70,15 @@ export async function findReader(home: string, env: NodeJS.ProcessEnv): Promise<
       },
     };
   }
-  const codex = await findProgram("codex", env);
-  if (codex && (await isIn(codex, ["login", "status"]))) {
-    const model = pickModels((await listModels(home, env)) ?? []).everyday;
-    return { name: "Codex", read: (prompt, schema) => runCodexReader(codex, home, env, prompt, schema, model) };
-  }
   return null;
+}
+
+async function codexReader(home: string, env: NodeJS.ProcessEnv): Promise<Reader | null> {
+  const codex = await findProgram("codex", env);
+  const signIn = codex && (await signInOf(codex, ["login", "status"], home, env));
+  if (!codex || !signIn) return null;
+  const model = pickModels((await listModels(home, env)) ?? []).everyday;
+  return { name: "Codex", costs: signIn.costs, read: (prompt, schema) => runCodexReader(codex, home, signIn.env, prompt, schema, model) };
 }
 
 /** The JSON in an answer, also when the AI put it in a code block or a sentence in front. */

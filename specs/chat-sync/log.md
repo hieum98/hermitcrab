@@ -3,3 +3,11 @@
 - C1. Test-first was not kept to the letter: most of the code was written before the tests ran for the first time. The mutants stand in for that.
 - C1. Six tests were corrected before the lock: the AI names chats by number, not by the export's long id, and three made-up chats didn't hold what the test looked for.
 - C2. Locked test changed: `test_r13_a_cut_message_is_reported` in `review-1` is now `test_r13_a_long_message_stays_whole`. R12 wants whole chats, so messages are no longer cut at 20,000 characters.
+- C2. `P13` in `chatgpt-foxpack` changed for the same reason: a huge message stays whole.
+- C5. 21 tests, 19 seen failing first. The two others hold what Codex already does with accepted facts (R15). Corrected before the lock: the made-up Claude no longer repeats what it should forget, and the long run uses facts that aren't close to each other.
+- C6. Without the desktop app the same message goes onto the clipboard, not the text for Claude's memory import: an import can only add, and gives no answer to check. One way less to keep up.
+- C6. Eight mutants for the message, the answer and the state: seven caught. The eighth (an export of Claude's memory from before the message) got a test of its own.
+- C6. What reads differently in Claude counts as there and is named in the report, since Claude may choose its own words. Otherwise it would be sent again each time.
+- C3. Found while trying the real Claude Code: with an API key in the environment, reading would cost money although the question said "on your own plan". Now a plan goes before a key, a key is named in the question, `--yes` never uses one, and Codex's own reading (self-check R7) doesn't either. Three tests, seen failing first.
+- C3. The real Claude Code 2.1.356 ran the whole import against a made-up model: no tools in its request, and the fact with an invented quote was dropped. The real Codex does the same in the tests.
+- The links of Claude's desktop app and ChatGPT's settings page weren't opened: neither app is on this computer.

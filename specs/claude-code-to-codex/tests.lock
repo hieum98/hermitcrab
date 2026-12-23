@@ -2,7 +2,7 @@
 8d4da57f2a0acc81397bca13b269cb7430c90934bdc7bfda7049fe4106fa86cc  test/claude-code-to-codex/about.test.ts
 0dd2deb11931e512a88c4a5bf1c21167e128c0727fedd749db65f6ca5d90730c  test/claude-code-to-codex/answers.test.ts
 5b547faa4fa7b6a30898fa2065e0382d46033f14124d0e32d325cb4c17c7d296  test/claude-code-to-codex/apply.test.ts
-422e700cf3f987412c406242d61d59b6c2edd2958d84c440beb016a8b38818e1  test/claude-code-to-codex/chatgpt-foxpack.test.ts
+98b47fabddf540f2a5420f6ef054197f21e2803a4692681f956d9fa1004b773d  test/claude-code-to-codex/chatgpt-foxpack.test.ts
 f80890138fc8f5446cf47e29675d65c989675498ea7d8dfd410b3ac528b003a6  test/claude-code-to-codex/chatgpt.test.ts
 4eb11d07683171d63e3a2d78fc8b781238ac9c6379da8a46922d9baedd4e2c36  test/claude-code-to-codex/cli-codes.test.ts
 3b49e6eb36f2580d6aab2936adfbf86d0265760463e871d7a74c5b7b52f1ed30  test/claude-code-to-codex/cli-cut-off-more.test.ts

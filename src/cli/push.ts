@@ -12,6 +12,7 @@ import { keyLine, noteWithKey, scanForKeys } from "../guard/scanner.ts";
 import { readState, writeState, type Agreed } from "../machine/state.ts";
 import { compare, type Comparison, type Question } from "./compare.ts";
 import { answerOf, type Answer, type Answers, type Decision } from "./review.ts";
+import type { Desktop } from "../bridge/desktop.ts";
 import type { Terminal } from "./run.ts";
 import { changedLines, count, factLine, fileName, unitOf } from "./words.ts";
 
@@ -31,6 +32,7 @@ export interface Job {
   /** Let the user's own AI read, where that helps. */
   ai: boolean;
   env: NodeJS.ProcessEnv;
+  desktop: Desktop;
 }
 
 /** What was collected, and what would come of it with the answers so far. */

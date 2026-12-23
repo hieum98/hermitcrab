@@ -1,10 +1,9 @@
-import { findProgram, runProgram } from "../../bridge/program.ts";
-import { withTempHome } from "../../bridge/temp-home.ts";
+import { findProgram } from "../../bridge/program.ts";
 import { factPlace } from "../../core/fixes.ts";
 import type { Contents } from "../../core/types.ts";
 import { keyLine } from "../../guard/scanner.ts";
 import { decode, sha256, splitFrontmatter } from "../files.ts";
-import { runCodexReader } from "../reader.ts";
+import { runCodexReader, signInOf } from "../reader.ts";
 import type { Misfit } from "./misfits.ts";
 import type { Model } from "./models.ts";
 
@@ -61,18 +60,18 @@ export async function askCodex(home: string, env: NodeJS.ProcessEnv, contents: P
   const program = await findProgram("codex", env);
   if (!program) return "Codex isn't installed here.";
   const all = linesFor(contents);
-  const here = { ...env, HOME: home };
-  return withTempHome(async (empty) => {
-    if ((await runProgram(program, ["login", "status"], { cwd: empty, env: here, seconds: 30 })) === null) return "Codex isn't signed in, so it didn't read them itself.";
-    const found = new Map<string, Misfit>();
-    for (const part of inParts(all)) {
-      const text = await runCodexReader(program, home, env, ask(part, models), SCHEMA);
-      const findings = parseAnswer(text);
-      if (!findings) return "Codex's answer couldn't be used.";
-      for (const finding of findings) for (const misfit of await check(finding, all, models)) found.set(`${misfit.place}\n${misfit.line}`, misfit);
-    }
-    return [...found.values()];
-  });
+  const signIn = await signInOf(program, ["login", "status"], home, env);
+  if (!signIn) return "Codex isn't signed in, so it didn't read them itself.";
+  // Nobody was asked about money here.
+  if (signIn.costs) return "Codex runs on an API key here, and reading costs money. So it didn't read them itself.";
+  const found = new Map<string, Misfit>();
+  for (const part of inParts(all)) {
+    const text = await runCodexReader(program, home, signIn.env, ask(part, models), SCHEMA);
+    const findings = parseAnswer(text);
+    if (!findings) return "Codex's answer couldn't be used.";
+    for (const finding of findings) for (const misfit of await check(finding, all, models)) found.set(`${misfit.place}\n${misfit.line}`, misfit);
+  }
+  return [...found.values()];
 }
 
 interface Finding {

@@ -53,13 +53,13 @@ export function terminal(input: NodeJS.ReadStream, output: NodeJS.WriteStream): 
         output.write(`Type one of these: ${[...choices.filter((c) => !c.quiet).map((c) => c.key), ...(numbers > 0 ? [`a number from 1 to ${numbers}`] : [])].join(", ")}.\n`);
       }
     },
-    write: async (question: string) => {
+    write: async (question: string, end = "") => {
       output.write(`\n${question}\n`);
       const lines: string[] = [];
       for (;;) {
         output.write("> ");
         const text = await line();
-        if (text.trim() === "") return lines.join("\n");
+        if (text.trim() === end) return lines.join("\n");
         lines.push(text);
       }
     },

@@ -12,14 +12,14 @@ export async function findProgram(name: string, env: NodeJS.ProcessEnv): Promise
   return null;
 }
 
-/** Runs a program without a shell and gives what it printed. Null when it fails, or takes longer than `seconds`. */
-export function runProgram(path: string, args: string[], { cwd, env, input = "", seconds }: { cwd: string; env: NodeJS.ProcessEnv; input?: string; seconds: number }): Promise<string | null> {
+/** Runs a program without a shell and gives what it printed, with `all` also what it printed as errors. Null when it fails, or takes longer than `seconds`. */
+export function runProgram(path: string, args: string[], { cwd, env, input = "", seconds, all = false }: { cwd: string; env: NodeJS.ProcessEnv; input?: string; seconds: number; all?: boolean }): Promise<string | null> {
   return new Promise((resolve) => {
-    const child = spawn(path, args, { cwd, env, stdio: ["pipe", "pipe", "ignore"], timeout: seconds * 1000, killSignal: "SIGKILL" });
+    const child = spawn(path, args, { cwd, env, stdio: ["pipe", "pipe", all ? "pipe" : "ignore"], timeout: seconds * 1000, killSignal: "SIGKILL" });
     const out: Buffer[] = [];
-    child.stdout.on("data", (data: Buffer) => void out.push(data));
-    child.stdin.on("error", () => {}); // it may stop reading early
-    child.stdin.end(input);
+    for (const stream of [child.stdout, child.stderr]) stream?.on("data", (data: Buffer) => void out.push(data));
+    child.stdin?.on("error", () => {}); // it may stop reading early
+    child.stdin?.end(input);
     child.on("error", () => resolve(null));
     child.on("close", (code) => resolve(code === 0 ? Buffer.concat(out).toString("utf8") : null));
   });

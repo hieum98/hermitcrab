@@ -3,7 +3,7 @@ import { factsByAI, ownWords, partsOf } from "../connectors/chatgpt/facts.ts";
 import { findExport, readExport, type FoundExport } from "../connectors/chatgpt/find.ts";
 import { factsByRules, factsFromList, factsWrittenDown, type ChatFact } from "../connectors/chatgpt/rules.ts";
 import { ExportError, type Chat } from "../connectors/chatgpt/types.ts";
-import { findReader } from "../connectors/reader.ts";
+import { findReader, type Reader } from "../connectors/reader.ts";
 import { closeness, shapeOf, tidy, type Shape } from "../core/match.ts";
 import { UserError, type Contents, type Fact, type Source } from "../core/types.ts";
 import { noteWithKey } from "../guard/scanner.ts";
@@ -75,7 +75,7 @@ export async function gatherChats(job: Job, given: Given, now: Contents, askForL
 
     let byRules = unread;
     if (reader && unread.length > 0) {
-      const { chosen, isNo } = await consent(job, unread, reader.name);
+      const { chosen, isNo } = await consent(job, unread, reader);
       if (chosen.length > 0) {
         byRules = [];
         const parts = await partsOf(chosen);
@@ -117,7 +117,7 @@ export async function gatherChats(job: Job, given: Given, now: Contents, askForL
   };
 }
 
-async function theExport(job: Job, file: string | undefined): Promise<FoundExport | null> {
+export async function theExport(job: Job, file: string | undefined): Promise<FoundExport | null> {
   try {
     return file ? await readExport(file) : await findExport(job.home);
   } catch (error) {
@@ -132,13 +132,17 @@ function about(chats: Chat[]): string {
 }
 
 /** Asks before an AI reads anything. Newest chats first. */
-async function consent({ terminal, dry, yes }: Job, unread: Chat[], name: string): Promise<{ chosen: Chat[]; isNo: boolean }> {
+async function consent({ terminal, dry, yes }: Job, unread: Chat[], { name, costs }: Reader): Promise<{ chosen: Chat[]; isNo: boolean }> {
   const newest = [...unread].sort((a, b) => (b.updatedAt ?? b.createdAt ?? "").localeCompare(a.updatedAt ?? a.createdAt ?? ""));
   const some = newest.slice(0, FIRST);
   const size = (chats: Chat[]) => chats.reduce((n, chat) => n + ownWords(chat).length, 0).toLocaleString("en-US");
-  const what = `What you wrote in ${count(unread.length, "chat")} (${size(unread)} characters) can go to ${name}, on your own plan and within its limits. Keys are taken out first, it gets no tools, and of a very long message it reads only the start and the end.`;
+  const what = `What you wrote in ${count(unread.length, "chat")} (${size(unread)} characters) can go to ${name}, ${costs ? "on your API key, which costs money" : "on your own plan and within its limits"}. Keys are taken out first, it gets no tools, and of a very long message it reads only the start and the end.`;
   if (dry) {
     terminal.say(`${what}\nThis look leaves that out, so below stand only plain sentences like "I prefer...".`);
+    return { chosen: [], isNo: false };
+  }
+  if (yes && costs) {
+    terminal.say(`${name} runs on an API key here, and reading costs money. So only plain sentences like "I prefer..." are found. To let it read, run this without --yes.`);
     return { chosen: [], isNo: false };
   }
   if (yes) {

@@ -1,3 +1,6 @@
 # from: spec.md@78c82049 core.md@583283ce brief.md@d41f2b93
 b198d0d22e73b9bf5296c7046bf302cbe39f23f1efd0177f96229a611bcb1d33  test/chat-sync/chats.ts
+fc46acd0af47a7753e94cea9f160d98c6fa4b926613b061356942e8749885017  test/chat-sync/claude-app.test.ts
+735e87cac6ef3eef365d18dbad6b84866ac1182885171c69c61c0a1582ca64fa  test/chat-sync/costs.test.ts
+235f9e8e29e7555d21cd1f1dd2367858ef3a3fadc699b6f436fccea55b5dca42  test/chat-sync/desktop.ts
 4ca43675419e370e2b636e766e3b5de4bbc82323794b0a4a6f655b2f2acf6dac  test/chat-sync/import.test.ts

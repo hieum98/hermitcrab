@@ -71,10 +71,10 @@ describe("parseChatGPT", () => {
     expect([0, -5, "1970-01-01T00:00:00Z", 1e15].map(createdAt)).toEqual([null, null, null, null]);
   });
 
-  it("P13: cuts a huge message at 20000 characters", () => {
+  it("P13: keeps a huge message whole", () => {
     const huge = "a".repeat(30_000);
     const [c] = parse([{ conversation_id: "x", current_node: "a", mapping: { a: { id: "a", parent: null, message: { id: "a", author: { role: "user" }, content: { content_type: "text", parts: [huge] } } } } }]).chats;
-    expect(c?.messages[0]?.text.length).toBe(20_001);
+    expect(c?.messages[0]?.text.length).toBe(30_000);
   });
 });
 

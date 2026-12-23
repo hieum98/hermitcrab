@@ -2,14 +2,18 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Argument, Command, CommanderError, Option } from "commander";
 import { lastRun, putBackCutOff, undoLast, wasCutOff } from "../apply/apply.ts";
-import { UserError } from "../core/types.ts";
+import { desktop } from "../bridge/desktop.ts";
+import { UserError, type Contents } from "../core/types.ts";
 import { machineFolder, withLock } from "../machine/folder.ts";
 import { localStore } from "../stores/local.ts";
 import { checkArrived } from "./check.ts";
 import { importChats } from "./import.ts";
 import { isEmpty, move } from "./move.ts";
 import { KeyFound, type Job } from "./push.ts";
+import { sayReport } from "./report.ts";
 import { askOr, safe, Stopped } from "./terminal.ts";
+import { checkClaude, toClaude } from "./to-claude.ts";
+import { wholeChats } from "./whole-chats.ts";
 import { count, oneLine } from "./words.ts";
 
 /** One possible answer to a question. */
@@ -27,8 +31,8 @@ export interface Terminal {
   say(text: string): void;
   /** Returns the key of the choice the user made. The last choice is the safe one, for when they only press Enter. */
   ask(question: string, choices: Choice[]): Promise<string>;
-  /** Lets the user write or paste. Ends at an empty line. */
-  write(question: string): Promise<string>;
+  /** Lets the user write or paste. Ends at an empty line, or at the line `end`. */
+  write(question: string, end?: string): Promise<string>;
 }
 
 /** Everything a run takes from outside, so that a test can make it up. */
@@ -48,8 +52,13 @@ interface Given {
   ai?: boolean;
   again?: boolean;
   paste?: boolean;
+  from?: "claude-code" | "chatgpt";
+  to?: "codex" | "claude-app";
+  of?: "codex" | "claude-app";
+  file?: string;
+  export?: string;
 }
-const CODEX_READS = "don't let Codex itself read what it gets";
+const READS = "don't let an AI read anything";
 const DONE = 0;
 const FAILED = 1;
 const NEEDS_USER = 2;
@@ -62,7 +71,7 @@ export async function run(args: string[], world: World): Promise<number> {
     interactive: world.terminal.interactive,
     say: (text) => world.terminal.say(safe(text)),
     ask: (question, choices) => world.terminal.ask(safe(question), choices.map((c) => ({ ...c, label: safe(c.label) }))),
-    write: (question) => world.terminal.write(safe(question)),
+    write: (question, end) => world.terminal.write(safe(question), end),
   };
   let code = DONE;
   const act = (name: string, does: string, fn: (job: Job, given: Given, args: string[]) => Promise<number>, options: Option[] = [], canWrite = true, usesAi = "") => {
@@ -75,7 +84,7 @@ export async function run(args: string[], world: World): Promise<number> {
       const machine = machineFolder(world.env, world.platform, world.home);
       const yes = given.yes === true;
       const dry = !canWrite || given.dryRun === true || (!terminal.interactive && !yes);
-      const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), dry, yes, ai: usesAi !== "" && given.ai !== false, env: world.env };
+      const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), dry, yes, ai: usesAi !== "" && given.ai !== false, env: world.env, desktop: desktop(world.platform, world.env, world.home) };
       checkFolders(world);
       code = dry ? await look(job, (j) => fn(j, given, command.args)) : await withLock(machine, async () => {
         const finished = await finishCutOff(job);
@@ -85,27 +94,52 @@ export async function run(args: string[], world: World): Promise<number> {
     });
     return command;
   };
-  const from = () => new Option("--from <ai>", "the AI to collect from").choices(["claude-code"]);
-  const to = () => new Option("--to <ai>", "the AI to write to").choices(["codex"]).makeOptionMandatory();
+  const from = (...ais: string[]) => new Option("--from <ai>", "the AI to collect from").choices(ais);
+  const to = () => new Option("--to <ai>", "the AI to bring it to").choices(["codex", "claude-app"]).makeOptionMandatory();
+  const file = () => new Option("--file <path>", "for claude-app: only write the message to a file");
 
   const program = new Command("hermitcrab").description("Move your AI setup and memory from one AI to another.").version(version);
   const done = async (waits: Promise<boolean>) => ((await waits) ? NEEDS_USER : DONE);
-  program.addCommand(act("port", "collect from one AI, save, and write to another", (job) => done(move(job, { from: "claude-code", to: "codex" })), [from().makeOptionMandatory(), to()], true, CODEX_READS));
-  program.addCommand(act("push", "collect what's new and save what you accept", (job) => done(move(job, { from: "claude-code" })), [from().default("claude-code")]));
-  program.addCommand(act("pull", "write what's saved to an AI", async (job) => {
-    const contents = await job.store.read();
-    if (isEmpty(contents)) {
-      terminal.say("Your store is empty, so there's nothing to write. Run this first: hermitcrab push");
-      return NEEDS_USER;
-    }
+  /** Brings what's saved to an AI. */
+  const pull = async (job: Job, contents: Contents, { to: ai, file: path }: Given): Promise<number> => {
     if (contents.clashes.length > 0 || contents.factClashes) {
       terminal.say("Two computers changed the same things in your store. Nothing was written. Choose between them first with: hermitcrab push");
       return NEEDS_USER;
     }
-    return done(move(job, { to: "codex" }, contents));
-  }, [to()], true, CODEX_READS));
-  program.addCommand(act("check", "ask Codex what it loaded, and look for lines that don't fit it", async (job, { again }) => {
+    if (ai === "codex") return done(move(job, { to: "codex" }, contents));
+    return sayReport(terminal, [await toClaude(job, contents, { ...(path && { file: resolve(path) }) })]) ? NEEDS_USER : DONE;
+  };
+  program.addCommand(act("port", "collect from one AI, save, and bring it to another", async (job, given) => {
+    if (given.from === "chatgpt") return portChats(job, given);
+    if (given.to === "codex") return done(move(job, { from: "claude-code", to: "codex" }));
+    const before = await job.store.read();
+    const waits = await move(job, { from: "claude-code" });
     const contents = await job.store.read();
+    if (waits) return NEEDS_USER;
+    const agreed = JSON.stringify(contents.version) !== JSON.stringify(before.version);
+    return sayReport(terminal, [await toClaude(job, contents, { agreed })]) ? NEEDS_USER : DONE;
+  }, [from("claude-code", "chatgpt").makeOptionMandatory(), to()], true, READS));
+  const portChats = async (job: Job, given: Given): Promise<number> => {
+    const got = await importChats(job, {});
+    if (!got.contents) return sayReport(terminal, [got]) ? NEEDS_USER : DONE;
+    if (given.to === "claude-app") return sayReport(terminal, [got, await toClaude(job, got.contents, { agreed: got.agreed })]) ? NEEDS_USER : DONE;
+    const waits = sayReport(terminal, [got]);
+    return isEmpty(got.contents) ? DONE : Math.max(waits ? NEEDS_USER : DONE, await pull(job, got.contents, given));
+  };
+  program.addCommand(act("push", "collect what's new and save what you accept", (job) => done(move(job, { from: "claude-code" })), [from("claude-code").default("claude-code")]));
+  program.addCommand(act("pull", "bring what's saved to an AI", async (job, given) => {
+    const contents = await job.store.read();
+    if (!isEmpty(contents)) return pull(job, contents, given);
+    terminal.say("Your store is empty, so there's nothing to write. Run this first: hermitcrab push");
+    return NEEDS_USER;
+  }, [to(), file()], true, READS));
+  program.addCommand(act("check", "look what arrived in an AI, and for lines that don't fit it", async (job, { again, of }) => {
+    const contents = await job.store.read();
+    if (of === "claude-app") {
+      const part = await checkClaude(job, contents);
+      if (!part) terminal.say("Nothing was sent to Claude yet, so there's nothing to check. Run this first: hermitcrab pull --to claude-app");
+      return !part || sayReport(terminal, [part]) ? NEEDS_USER : DONE;
+    }
     const checked = await checkArrived(job, contents);
     if (!checked) {
       terminal.say("Nothing was written to Codex yet, so there's nothing to check. Run this first: hermitcrab port --from claude-code --to codex");
@@ -114,15 +148,20 @@ export async function run(args: string[], world: World): Promise<number> {
     terminal.say([checked.summary, ...[...checked.problems, ...checked.notes].filter((line) => line !== checked.summary).map((line) => `- ${line}`)].join("\n"));
     const waits = contents.clashes.length === 0 && !contents.factClashes && (await move(job, { to: "codex", onlyFit: true, again: again === true }, contents));
     return checked.ran && checked.problems.length === 0 && !waits ? DONE : NEEDS_USER;
-  }, [new Option("--again", "bring back the lines you decided about earlier")], true, CODEX_READS));
+  }, [new Option("--of <ai>", "the AI to look at").choices(["codex", "claude-app"]).default("codex"), new Option("--again", "bring back the lines you decided about earlier")], true, READS));
   program.addCommand(act("status", "show what changed, and write nothing", async (job) => {
     await move(job, { from: "claude-code" });
     const contents = await job.store.read();
     if (!isEmpty(contents) && contents.clashes.length === 0 && !contents.factClashes) await move(job, { to: "codex" }, contents);
     return DONE;
   }, [], false));
-  program.addCommand(act("import", "find facts about you in your chats, and save what you accept", (job, { paste }, [, file]) => done(importChats(job, { ...(paste && { paste }), ...(file && { file: resolve(file) }) })), [new Option("--paste", "paste a list of what the AI remembers about you")], true, "don't let Claude Code or Codex read your chats")
+  program.addCommand(act("import", "find facts about you in your chats, and save what you accept", async (job, { paste }, [, path]) => {
+    const got = await importChats(job, { ...(paste && { paste }), ...(path && { file: resolve(path) }) });
+    return sayReport(terminal, [got], got.agreed ? ["To bring them along: hermitcrab pull --to claude-app, or --to codex"] : []) ? NEEDS_USER : DONE;
+  }, [new Option("--paste", "paste a list of what the AI remembers about you")], true, READS)
     .addArgument(new Argument("<ai>", "where the chats come from").choices(["chatgpt"])).argument("[file]", "the export, if it isn't in your Downloads folder"));
+  program.addCommand(act("chats", "bring whole chats from ChatGPT to Claude, as files", (job, { file: folder, export: path }, words) => done(wholeChats(job, words, { ...(folder && { file: resolve(folder) }), ...(path && { export: resolve(path) }) })), [new Option("--file <folder>", "only write the files, into this folder"), new Option("--export <file>", "the export, if it isn't in your Downloads folder")])
+    .argument("[words...]", "words from the title"));
   program.addCommand(act("undo", "take back the last pull", undo));
   program.action(() => program.outputHelp());
 

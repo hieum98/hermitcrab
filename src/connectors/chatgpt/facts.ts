@@ -1,5 +1,4 @@
-import { hideKeys } from "../../guard/keys.ts";
-import { noteWithKey, scanForKeys } from "../../guard/scanner.ts";
+import { noteWithKey, takeOutKeys } from "../../guard/scanner.ts";
 import { Kind } from "../../core/types.ts";
 import { jsonIn, type Reader } from "../reader.ts";
 import { isPrivate, type ChatFact } from "./rules.ts";
@@ -36,11 +35,8 @@ export const ownWords = (chat: Chat): string => chat.messages.filter((m) => m.ro
 
 /** The same, with every key taken out. */
 async function wordsOf(chat: Chat): Promise<string> {
-  const text = hideKeys(ownWords(chat));
-  const lines = text.split("\n");
-  for (const n of await scanForKeys(text)) lines[n - 1] = "(left out)";
   // A line that looks like the start of a chat or the end of the text can't pass for one.
-  return lines.map((line) => line.replace(/^(CHAT |BEGIN$|END$)/, " $1")).join("\n");
+  return (await takeOutKeys(ownWords(chat))).replace(/^(CHAT |BEGIN$|END$)/gm, " $1");
 }
 
 export interface Part {
