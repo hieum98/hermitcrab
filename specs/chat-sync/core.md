@@ -9,11 +9,11 @@ ChatGPT export.zip --> chats new since last time --> your own messages, keys rem
       |                                                  |
       |                         fact + your exact words --quote really there?--> you accept --> store (built)
       |                                                                                         |
-      +-- chats you pick --> one file each          text to paste + about-me skill for Claude <-+--> Codex   (new | built)
+      +-- chats you pick --> one file each         message filled in for Claude <--+--> Codex  (new | built)
                                                          |
-                              Claude's memory export --> what arrived, what didn't   (new)
+                                  Claude's own answer --> what arrived, what didn't    (new)
 ```
 
-**Worked example.** In March you wrote "please always use metric" in a chat about recipes. The fact "Always use metric" shows with that sentence and date. You accept. Hermitcrab gives you `[2026-03-04] - Always use metric` to paste into Claude's memory import, and Codex gets it on the next sync. In January you export again: only new and changed chats are read, and nothing you rejected comes back.
+**Worked example.** In March you wrote "please always use metric" in a chat about recipes. The fact "Always use metric" shows with that sentence and date. You accept. Claude's app opens with a message that asks it to remember this, and you press Send. Codex gets the fact on the next sync. In January you export again: only new and changed chats are read, and nothing you rejected comes back.
 
 **Key decision.** Move what the chats say about you, and move whole chats only when you pick them. Rejected: moving every chat (Claude takes no import of them, and a study found that a model given another model's raw history picks up its habits); driving the websites with your sign-in (OpenAI's terms bar pulling data out automatically).

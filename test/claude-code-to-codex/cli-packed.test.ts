@@ -24,7 +24,7 @@ it("test_r29_the_packed_program_ports_a_home_in_a_real_terminal", async () => {
   const env = { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR, HOME: dir, HERMITCRAB_HOME: machine(dir), TERM: "dumb" };
   const out = await new Promise<string>((resolve) => {
     const child = spawn("script", ["-qefc", `${join(at, "node_modules/.bin/hermitcrab")} ${PORT}`, "/dev/null"], { env, cwd: dir });
-    const keys = ["a", "a", "y"];
+    const keys = ["y"];
     let text = "";
     let answered = 0;
     child.stdout.on("data", (data: Buffer) => {

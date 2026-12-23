@@ -15,20 +15,35 @@ export interface Seen {
   asked: string[];
 }
 
-/** A terminal that answers by itself and remembers everything it was shown. */
+/** The one question at the end of the list. See self-check R14. */
+export const LIST = /^Save (all of )?this/;
+
+/**
+ * A terminal that answers by itself and remembers everything it was shown. It goes through the groups first, where each is
+ * asked about as the answers expect, and then says yes. Without a yes for Codex it only saves.
+ */
 export function robot(answers: Answers, interactive = true): Terminal & { said: string[]; asked: string[] } {
   const said: string[] = [];
   const asked: string[] = [];
+  let walked = false;
   return {
     interactive, said, asked,
     say: (text) => void said.push(text),
     ask: async (question: string, choices: Choice[]) => {
       said.push(question, ...choices.map((c) => c.label));
+      if (LIST.test(question)) {
+        walked = !walked && choices.some((c) => c.key === "c");
+        if (walked) return "c";
+        return choices.some((c) => c.key === "o") && answers.find(([pattern]) => pattern.test("Write these changes to Codex?") || pattern.source.includes("Write"))?.[1] !== "y" ? "o" : "y";
+      }
       asked.push(question);
       const key = answers.find(([pattern]) => pattern.test(question))?.[1];
       if (key === undefined) throw new Error(`Nobody expected this question: ${question}`);
       if (!choices.some((c) => c.key === key)) throw new Error(`"${key}" isn't an answer to: ${question} (${choices.map((c) => c.key).join()})`);
       return key;
+    },
+    write: async (question: string) => {
+      throw new Error(`Nobody expected to write: ${question}`);
     },
   };
 }

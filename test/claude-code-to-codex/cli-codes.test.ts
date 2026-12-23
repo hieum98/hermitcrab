@@ -68,7 +68,7 @@ describe("R31: exit codes, dry runs, no terminal", () => {
 
   it("test_r31_in_a_real_terminal_it_asks", async () => {
     const dir = await withMemory(ordinary, "Prefers tabs");
-    const got = await inTerminal(dir, PORT, ["a", "what?", "a", "y"]); // the second answer makes no sense, so it asks again
+    const got = await inTerminal(dir, PORT, ["c", "a", "what?", "a", "y"]); // the third answer makes no sense, so it asks again
     expect(got.out).toContain("[a]");
     expect(got.code).toBe(0);
     expect(await readFile(join(dir, ".codex/AGENTS.md"), "utf8")).toContain("- Prefers tabs");

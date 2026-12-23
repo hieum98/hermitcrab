@@ -43,13 +43,24 @@ export function terminal(input: NodeJS.ReadStream, output: NodeJS.WriteStream): 
     say: (text) => void output.write(`${text}\n`),
     ask: async (question: string, choices: Choice[]) => {
       const usual = choices.at(-1) as Choice;
-      output.write(`\n${question}\n${choices.map((c) => `  [${c.key}] ${c.label}${c === usual ? " (or press Enter)" : ""}`).join("\n")}\n`);
+      output.write(`\n${question}\n${choices.filter((c) => !c.quiet).map((c) => `  [${c.key}] ${c.label}${c === usual ? " (or press Enter)" : ""}`).join("\n")}\n`);
       for (;;) {
         output.write("> ");
         const key = (await line()).trim().toLowerCase();
         if (key === "") return usual.key;
         if (choices.some((c) => c.key === key)) return key;
-        output.write(`Type one of these: ${choices.map((c) => c.key).join(", ")}.\n`);
+        const numbers = choices.filter((c) => c.quiet).length;
+        output.write(`Type one of these: ${[...choices.filter((c) => !c.quiet).map((c) => c.key), ...(numbers > 0 ? [`a number from 1 to ${numbers}`] : [])].join(", ")}.\n`);
+      }
+    },
+    write: async (question: string) => {
+      output.write(`\n${question}\n`);
+      const lines: string[] = [];
+      for (;;) {
+        output.write("> ");
+        const text = await line();
+        if (text.trim() === "") return lines.join("\n");
+        lines.push(text);
       }
     },
   };

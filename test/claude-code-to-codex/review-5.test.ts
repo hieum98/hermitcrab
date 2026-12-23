@@ -211,12 +211,12 @@ describe("J9 to J11 and J13", () => {
     await fill(dir, { [at(dir, "app")]: project("Prefers tabs") });
     const { run } = await import("../../src/cli/run.ts");
     const labels: string[] = [];
-    await run(["push"], { home: dir, env: { HERMITCRAB_HOME: machine(dir) }, platform: "linux", now: new Date(), terminal: { interactive: true, say: () => {}, ask: async (q, c) => (labels.push(...c.map((x) => x.label)), /save all/.test(q) ? "c" : "y") } });
+    await run(["push"], { home: dir, env: { HERMITCRAB_HOME: machine(dir) }, platform: "linux", now: new Date(), terminal: { interactive: true, say: () => {}, write: async () => "", ask: async (q, c) => (labels.push(...c.map((x) => x.label)), /save all/.test(q) ? "c" : "y") } });
     expect(labels.length).toBeGreaterThan(3);
     const odd = await home();
     await fill(odd, { [at(odd, `x\u001b[2Jy`, "me.md")]: about("Prefers tabs") });
     const seen: string[] = [];
-    await run(["push"], { home: odd, env: { HERMITCRAB_HOME: machine(odd) }, platform: "linux", now: new Date(), terminal: { interactive: true, say: () => {}, ask: async (q, c) => (seen.push(...c.map((x) => x.label)), /save all/.test(q) ? "c" : "y") } });
+    await run(["push"], { home: odd, env: { HERMITCRAB_HOME: machine(odd) }, platform: "linux", now: new Date(), terminal: { interactive: true, say: () => {}, write: async () => "", ask: async (q, c) => (seen.push(...c.map((x) => x.label)), /save all/.test(q) ? "c" : "y") } });
     expect(seen.join()).not.toContain("\u001b");
   });
 

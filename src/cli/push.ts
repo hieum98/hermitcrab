@@ -6,13 +6,14 @@ import { readWritten } from "../apply/apply.ts";
 import { say as factText } from "../core/match.ts";
 import { sameEntry } from "../core/merge.ts";
 import { joinServers, splitServers } from "../core/servers.ts";
-import { UserError, type Contents, type Fact, type Setup, type Store } from "../core/types.ts";
+import { UserError, type Contents, type Fact, type LeftOut, type Setup, type Store } from "../core/types.ts";
 import { holdsKnownKey, NOT_A_KEY, textToScan } from "../guard/keys.ts";
 import { keyLine, noteWithKey, scanForKeys } from "../guard/scanner.ts";
-import { readState, writeState } from "../machine/state.ts";
+import { readState, writeState, type Agreed } from "../machine/state.ts";
 import { compare, type Comparison, type Question } from "./compare.ts";
+import { answerOf, type Answer, type Answers, type Decision } from "./review.ts";
 import type { Terminal } from "./run.ts";
-import { changedLines, count, factLine, fileName, reasons, unitOf } from "./words.ts";
+import { changedLines, count, factLine, fileName, unitOf } from "./words.ts";
 
 /** Something about to be saved looks like a key, in a place where nothing can be held back. */
 export class KeyFound extends Error {}
@@ -25,17 +26,30 @@ export interface Job {
   today: string;
   /** Only look. */
   dry: boolean;
+  /** Take the suggested answers without asking. */
+  yes: boolean;
+  env: NodeJS.ProcessEnv;
 }
 
-export interface Pushed {
-  /** Whether there was anything to decide. */
+/** What was collected, and what would come of it with the answers so far. */
+export interface Gathered {
+  /** What the store holds now, once two computers' versions are settled. */
+  now: Contents;
+  /** Lines to say before the list. */
+  notes: string[];
+  leftOut: LeftOut[];
+  /** Questions without a good suggestion. They come first, one by one. */
+  questions: Question[];
+  /** Whether there's anything to decide. */
   open: boolean;
-  /** What the store holds now, or would hold if the user took everything. */
-  contents: Contents;
+  /** Made afresh each time, so that an answer can be changed. `settled` holds the answers to the questions, in their order. */
+  draft(settled: string[], answers: Answers): Promise<{ decisions: Decision[]; contents: Contents; agreed: Agreed; saved: { setup: number; facts: number; changed: number } }>;
+  /** Saves a draft, if it differs from what's there. Returns whether it did. */
+  save(contents: Contents, agreed: Agreed): Promise<boolean>;
 }
 
-/** Collects from Claude Code, shows what's new, changed and removed, and saves what the user takes. */
-export async function push(job: Job): Promise<Pushed> {
+/** Collects from Claude Code and compares it with the store. Changes nothing. Null: two versions wait for a choice. */
+export async function gather(job: Job): Promise<Gathered | null> {
   const { home, machine, store, terminal, today, dry } = job;
   const exists = (path: string) => stat(join(home, path)).then(() => true, () => false);
   if (!(await exists(".claude")) && !(await exists(".claude.json"))) throw new UserError("failed", "There's no Claude Code setup here: ~/.claude doesn't exist. Nothing was changed.");
@@ -47,32 +61,81 @@ export async function push(job: Job): Promise<Pushed> {
   const heldBack = (await holdBack(setup, home, allowed)) || memory.leftOut.some((l) => l.reason.includes(NOT_A_KEY));
   await checkNames(setup, memory);
 
-  const settled = await settleStore(before, terminal, dry);
-  const found = await compare(setup, memory, settled.contents, last, today);
+  const settled = await settleStore(before, terminal, dry || job.yes);
+  if (settled.questions > 0 && job.yes && !dry) return null;
+  const make = () => compare(setup, memory, settled.contents, last, today);
+  const found = await make();
   const changes = found.groups.reduce((n, group) => n + group.items.length, 0) + found.removed.length + found.questions.length;
   const open = changes > 0 || settled.questions > 0;
+  // A question about a fact that changes too shows it as it will be.
+  for (const { decision, apply } of decisionsOf(found)) apply({ key: decision.suggested });
+  const notes: string[] = [];
+  if (!open && heldBack) notes.push("Claude Code: nothing to save. Some of it was held back, see below.");
+  else if (!open) notes.push("Claude Code: nothing has changed since the last push.");
+  else if (changes > 0) notes.push(last ? `Claude Code: ${count(changes, "change")} since the last push.` : `Claude Code: ${count(changes, "thing")} found.`);
+  notes.push(...found.notes);
 
-  if (!open && heldBack) terminal.say("Claude Code: nothing to save. Some of it was held back, see below.");
-  else if (!open) terminal.say("Claude Code: nothing has changed since the last push.");
-  else if (changes > 0) terminal.say(last ? `Claude Code: ${count(changes, "change")} since the last push.` : `Claude Code: ${count(changes, "thing")} found.`);
-  if (dry) showAll(found, terminal);
-  else await askAll(found, terminal);
-  for (const note of found.notes) terminal.say(note);
-  const leftOut = reasons([...setup.leftOut, ...memory.leftOut]);
-  if (leftOut.length > 0) terminal.say(["\nNot moved:", ...leftOut].join("\n"));
+  return {
+    now: settled.contents, notes, open, questions: found.questions,
+    leftOut: [...setup.leftOut, ...memory.leftOut],
+    async draft(settledNow, answers) {
+      const fresh = await make();
+      const decisions = decisionsOf(fresh);
+      const saved = { setup: 0, facts: 0, changed: 0 };
+      for (const { decision, apply } of decisions) {
+        const answer = answerOf(answers, decision);
+        apply(answer);
+        if (!["y", "w", "t"].includes(answer.key)) continue;
+        if (decision.group.startsWith("Changed")) saved.changed++;
+        else if (decision.group.endsWith("memory")) saved.facts++;
+        else saved.setup++;
+      }
+      fresh.questions.forEach((question, n) => question.answer(settledNow[n] ?? question.choices.at(-1)?.key ?? ""));
+      const { next, agreed } = fresh.draft();
+      await checkAll(next, before, allowed);
+      return { decisions: decisions.map(({ decision }) => decision), contents: { ...settled.contents, ...next }, agreed, saved };
+    },
+    async save(contents, agreed) {
+      const writes = settled.questions > 0 || differs(contents, settled.contents);
+      if (writes) {
+        const { factClashes: _, ...rest } = contents;
+        await store.write(rest, before.version);
+      }
+      await writeState(machine, agreed);
+      return writes;
+    },
+  };
+}
 
-  if (dry) takeAll(found);
-  const { next, agreed } = found.draft();
-  if (dry) return { open, contents: { ...settled.contents, ...next } };
+const LATER = { key: "s", label: "skip for now" };
 
-  let contents: Contents = settled.contents;
-  if (settled.questions > 0 || differs(next, settled.contents)) {
-    await checkAll(next, before, allowed);
-    contents = { setup: next.setup, keys: next.keys, facts: next.facts, clashes: [], version: await store.write(next, before.version) };
-    terminal.say("\nSaved to your store on this computer.");
-  } else if (open) terminal.say("\nNothing was saved.");
-  await writeState(machine, agreed);
-  return { open, contents };
+/** What was found, as lines of the one list. */
+function decisionsOf(found: Comparison): { decision: Decision; apply(answer: Answer): void }[] {
+  const items = found.groups.flatMap(({ title, items }) => items.map((item, n) => ({
+    decision: {
+      id: `${title} ${n}`, group: title, name: item.name, lines: item.lines, question: `Save ${item.name}?`, suggested: "y",
+      choices: [{ key: "y", label: "yes" }, ...(item.reword ? [{ key: "t", label: "yes, in my own words" }] : []), ...(item.elsewhere ? [{ key: "w", label: item.elsewhere.label }] : []), ...(item.reject ? [{ key: "r", label: "no, and never ask again" }] : []), LATER],
+      all: { question: `${title}: save all (${items.length})?`, choices: [{ key: "a", label: "save all" }, { key: "c", label: "choose one by one" }, LATER] },
+    },
+    apply({ key, words }: Answer) {
+      if (key === "y") item.take();
+      if (key === "t") item.reword?.(words ?? "");
+      if (key === "w") item.elsewhere?.take();
+      if (key === "r") item.reject?.();
+    },
+  })));
+  const choices = [{ key: "e", label: "remove from the store too, so other AIs lose it at the next pull" }, { key: "s", label: "ask me next time" }, { key: "k", label: "keep in the store" }];
+  const removed = found.removed.map((item, n) => ({
+    decision: {
+      id: `removed ${n}`, group: "Removed on this computer, still in your store", name: item.name, lines: [], question: `${item.name}?`, suggested: "k", choices,
+      all: { question: "Removed on this computer: what about your store?", choices: [...choices.slice(0, 1), { key: "c", label: "choose one by one" }, ...choices.slice(1)] },
+    },
+    apply({ key }: Answer) {
+      if (key === "e") item.everywhere();
+      if (key === "k") item.onlyHere();
+    },
+  }));
+  return [...items, ...removed];
 }
 
 /** Whether the store would hold something else. New places where the same fact stands aren't worth a save of their own. */
@@ -158,43 +221,4 @@ async function settleStore(before: Contents, terminal: Terminal, dry: boolean): 
   }
   const { factClashes: _, ...rest } = before;
   return { contents: { ...rest, setup: joinServers(setup), facts: [...facts.values()], clashes: [] }, questions: questions.length };
-}
-
-const listed = (items: { name: string; lines?: string[] }[]) => items.flatMap((item) => [`  ${item.name}`, ...(item.lines ?? []).map((line) => `      ${line}`)]);
-
-function showAll(found: Comparison, terminal: Terminal): void {
-  for (const group of found.groups) terminal.say(`\n${group.title}:\n${listed(group.items).join("\n")}`);
-  if (found.removed.length > 0) terminal.say(`\nRemoved on this computer, still in your store:\n${listed(found.removed).join("\n")}`);
-  for (const question of found.questions) terminal.say(`\nFor you to decide:\n${question.show().map((line) => `  ${line}`).join("\n")}`);
-}
-
-/** For a look ahead: everything new and changed taken, everything else left as it is. */
-const takeAll = (found: Comparison) => found.groups.forEach((group) => group.items.forEach((item) => item.take()));
-
-async function askAll(found: Comparison, terminal: Terminal): Promise<void> {
-  for (const { title, items } of found.groups) {
-    terminal.say(`\n${title}:\n${listed(items).join("\n")}`);
-    const all = await terminal.ask(`${title}: save all (${items.length})?`, [{ key: "a", label: "save all" }, { key: "c", label: "choose one by one" }, { key: "s", label: "skip for now" }]);
-    for (const item of all === "s" ? [] : items) {
-      const key = all === "a" ? "y" : await terminal.ask(`Save ${item.name}?`, [{ key: "y", label: "yes" }, ...(item.elsewhere ? [{ key: "w", label: item.elsewhere.label }] : []), ...(item.reject ? [{ key: "r", label: "no, and never ask again" }] : []), { key: "s", label: "skip for now" }]);
-      if (key === "y") item.take();
-      if (key === "w") item.elsewhere?.take();
-      if (key === "r") item.reject?.();
-    }
-  }
-  const { removed } = found;
-  if (removed.length > 0) {
-    terminal.say(`\nRemoved on this computer, still in your store:\n${listed(removed).join("\n")}`);
-    const choices = [{ key: "e", label: "remove from the store too, so other AIs lose it at the next pull" }, { key: "s", label: "ask me next time" }, { key: "k", label: "keep in the store" }];
-    const all = await terminal.ask("Removed on this computer: what about your store?", [choices[0], { key: "c", label: "choose one by one" }, ...choices.slice(1)].filter((c) => c !== undefined));
-    for (const item of removed) {
-      const key = all === "c" ? await terminal.ask(`${item.name}?`, choices) : all;
-      if (key === "e") item.everywhere();
-      if (key === "k") item.onlyHere();
-    }
-  }
-  for (const question of found.questions) {
-    terminal.say(`\n${question.show().join("\n")}`);
-    question.answer(await terminal.ask(question.text, question.choices));
-  }
 }

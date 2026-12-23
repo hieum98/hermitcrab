@@ -1,22 +1,22 @@
-# from: spec.md@457e45a0 core.md@e66a76f8 brief.md@a3397d45
+# from: spec.md@5b467671 core.md@e66a76f8 brief.md@a3397d45
 8d4da57f2a0acc81397bca13b269cb7430c90934bdc7bfda7049fe4106fa86cc  test/claude-code-to-codex/about.test.ts
 0dd2deb11931e512a88c4a5bf1c21167e128c0727fedd749db65f6ca5d90730c  test/claude-code-to-codex/answers.test.ts
 5b547faa4fa7b6a30898fa2065e0382d46033f14124d0e32d325cb4c17c7d296  test/claude-code-to-codex/apply.test.ts
 422e700cf3f987412c406242d61d59b6c2edd2958d84c440beb016a8b38818e1  test/claude-code-to-codex/chatgpt-foxpack.test.ts
 f80890138fc8f5446cf47e29675d65c989675498ea7d8dfd410b3ac528b003a6  test/claude-code-to-codex/chatgpt.test.ts
-6f1775514ab88a188f7cd5261548ab23d0e6efbd0f4496e8e4c9e9aa7b005d9b  test/claude-code-to-codex/cli-codes.test.ts
+4eb11d07683171d63e3a2d78fc8b781238ac9c6379da8a46922d9baedd4e2c36  test/claude-code-to-codex/cli-codes.test.ts
 3b49e6eb36f2580d6aab2936adfbf86d0265760463e871d7a74c5b7b52f1ed30  test/claude-code-to-codex/cli-cut-off-more.test.ts
 22850218c139993cb9b1feeb4ab646addf74ace5dd86f84160c6f4c2adff79e2  test/claude-code-to-codex/cli-cut-off.test.ts
 7f75064ed83a88cf9d573dd400226a17001cea470e0b58168493e0a3d75c4cdc  test/claude-code-to-codex/cli-keys.test.ts
 4f73a1c2d0b3c72b9a95ce7a7f2fb80e86914438519a4835b9f08570ba849f67  test/claude-code-to-codex/cli-more.test.ts
-ca8ec389805539d0018eca559d349df180f355491253d33e329cbcfdad76e9d7  test/claude-code-to-codex/cli-packed.test.ts
+1008f41bb6876a0ba9240f85e6d55d5ed7fa864a522379029c5b0cac29384a14  test/claude-code-to-codex/cli-packed.test.ts
 77f197e2ebb4533f74650b0a710d096fb8ab64fab327a9af0200a7c2d50881fc  test/claude-code-to-codex/cli-pull.test.ts
 a5a14565d0f9d471dcbede2d910e0a916e25992cdf6bad591164b0ee86c0c6fa  test/claude-code-to-codex/cli-push.test.ts
-1b1f7b8c4a8578952c4dfcfeeca8f9cbc4a69a5c4df15a0bd3026d62c2b0e2f7  test/claude-code-to-codex/cli.ts
+2458ec262d6756089c520e8c3191997dcb606f7c576e6f89a046eed7dfc937a6  test/claude-code-to-codex/cli.ts
 714c9570185699d4db3fd1373ebc940ddfe9588348ce0cab920aed9dfe627a4a  test/claude-code-to-codex/codex-plan.test.ts
 1aa040b4bc4f9e1260f7bc2839dae64bec260abacbfa73b0a3dd6c46770adebc  test/claude-code-to-codex/collect.test.ts
 b1665668af3a3dd6d0375d11af15c0a01539bcff5a863fba501b0fb952c48816  test/claude-code-to-codex/crash.ts
-ed73886137c5fabf6c176c4e1b685b131ea1854d81a127648302e81dfd3358d0  test/claude-code-to-codex/cut-off.ts
+7a21c297ca984d8d9c5a092a63ea8615bd24b32ccab9c60c6755e1c317bf7e2b  test/claude-code-to-codex/cut-off.ts
 e8ff0087b899dd921673c3a9cb93ebb18cfd153927233d07c983bd8bc6168338  test/claude-code-to-codex/fixtures/chatgpt-conversations.json
 a15dafa777c13da8c80174bad74aeb429f750cdf5cd4cbd48c0e8b48285a1962  test/claude-code-to-codex/guard.test.ts
 3216ed0d73741dfe7f45b24f2025ffcb588aab8725352db7ce0d434f15407a5c  test/claude-code-to-codex/homes.ts
@@ -36,7 +36,7 @@ b0b7a97d07608006fd2e16237af4f7dda5ae936376203d1c8fd850e60e54038d  test/claude-co
 b1e81d062d5466a333e2ec9516996ed8d6354587eebec56ab289e758d7c55ccf  test/claude-code-to-codex/review-2.test.ts
 b9861bd1be3948cc2422a0f197dd3746dd7251ef5d4c0f1b144201e21b943a73  test/claude-code-to-codex/review-3.test.ts
 11396c2dc1fef866f2b6174ee46ac1cc7f961a7acf89a1082194843c6a9a0fa3  test/claude-code-to-codex/review-4.test.ts
-36f12b376f1e9c7d563a2ffec467b1ceb865f9fa50e9acf618155d74ac8c8369  test/claude-code-to-codex/review-5.test.ts
+82b82841960d4319d343b86413338024cd43ffb0e694f004c96cbcb7695f03b3  test/claude-code-to-codex/review-5.test.ts
 7b3b8f6c67ccb8015bfa775c45a5079c41d63067d9ecab9defe57208def50fd5  test/claude-code-to-codex/servers.test.ts
 687f585ff991442f6d378c1b261b7115aa4dc52412890a859c3c30d3b816cb07  test/claude-code-to-codex/store.test.ts
 633bb6a754ed11118ba272eb621cab674b1e33797dc7cd76ae35f65466d73af5  test/claude-code-to-codex/take-lock.ts

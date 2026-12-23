@@ -2,8 +2,9 @@
 
 | # | Builds | Requirements | Done when |
 |---|---|---|---|
-| 1 | The arrival check, `hermitcrab check` | R1 to R5 | With the real Codex: a full port reports every item as loaded, and each of 6 planted faults is named (override file, broken settings, missing program, missing variable, server switched off, skill removed) |
-| 2 | The fit check and kept fixes | R6 to R13 | The Sonnet line gets a fix, `CLAUDE.md` stays the same, a second sync doesn't ask, and undo puts everything back. 40 made-up lines, half of them harmless: every misfit found, at most 2 false alarms |
+| 1 | One list, one yes, own words, `--yes`, the report | R14 to R19 | A first port of a full setup needs one key. All earlier tests still hold |
+| 2 | The arrival check, `hermitcrab check` | R1 to R5 | With the real Codex: a full port reports every item as loaded, and each of 6 planted faults is named (override file, broken settings, missing program, missing variable, server switched off, skill removed) |
+| 3 | The fit check and kept fixes | R6 to R13 | The Sonnet line gets a fix, `CLAUDE.md` stays the same, a second sync doesn't ask, and undo puts everything back. 40 made-up lines, half of them harmless: every misfit found, at most 2 false alarms |
 
 **Run plan.** No bulk jobs and no paid calls. Codex runs here against a stand-in for the model.
 

@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Command, CommanderError, Option } from "commander";
 import { lastRun, putBackCutOff, undoLast, wasCutOff } from "../apply/apply.ts";
-import { UserError, type Contents } from "../core/types.ts";
+import { UserError } from "../core/types.ts";
 import { machineFolder, withLock } from "../machine/folder.ts";
 import { localStore } from "../stores/local.ts";
-import { pull } from "./pull.ts";
-import { KeyFound, push, type Job } from "./push.ts";
+import { isEmpty, move } from "./move.ts";
+import { KeyFound, type Job } from "./push.ts";
 import { askOr, safe, Stopped } from "./terminal.ts";
 import { count, oneLine } from "./words.ts";
 
@@ -14,6 +14,8 @@ import { count, oneLine } from "./words.ts";
 export interface Choice {
   key: string;
   label: string;
+  /** Understood, but not listed: there may be hundreds of numbers. */
+  quiet?: true;
 }
 
 /** Where Hermitcrab talks to the user. */
@@ -23,6 +25,8 @@ export interface Terminal {
   say(text: string): void;
   /** Returns the key of the choice the user made. The last choice is the safe one, for when they only press Enter. */
   ask(question: string, choices: Choice[]): Promise<string>;
+  /** Lets the user write or paste. Ends at an empty line. */
+  write(question: string): Promise<string>;
 }
 
 /** Everything a run takes from outside, so that a test can make it up. */
@@ -47,16 +51,18 @@ export async function run(args: string[], world: World): Promise<number> {
     interactive: world.terminal.interactive,
     say: (text) => world.terminal.say(safe(text)),
     ask: (question, choices) => world.terminal.ask(safe(question), choices.map((c) => ({ ...c, label: safe(c.label) }))),
+    write: (question) => world.terminal.write(safe(question)),
   };
   let code = DONE;
   const act = (name: string, does: string, fn: (job: Job) => Promise<number>, options: Option[] = [], canWrite = true) => {
     const command = new Command(name).description(does);
     for (const option of options) command.addOption(option);
-    if (canWrite) command.option("--dry-run", "only show what would happen");
-    command.action(async (given: { dryRun?: boolean }) => {
+    if (canWrite) command.option("--dry-run", "only show what would happen").option("--yes", "take the suggested answers without asking");
+    command.action(async (given: { dryRun?: boolean; yes?: boolean }) => {
       const machine = machineFolder(world.env, world.platform, world.home);
-      const dry = !canWrite || given.dryRun === true || !terminal.interactive;
-      const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), dry };
+      const yes = given.yes === true;
+      const dry = !canWrite || given.dryRun === true || (!terminal.interactive && !yes);
+      const job: Job = { home: world.home, machine, store: localStore(join(machine, "store")), terminal, today: world.now.toISOString().slice(0, 10), dry, yes, env: world.env };
       checkFolders(world);
       code = dry ? await look(job, fn) : await withLock(machine, async () => {
         const finished = await finishCutOff(job);
@@ -70,15 +76,9 @@ export async function run(args: string[], world: World): Promise<number> {
   const to = () => new Option("--to <ai>", "the AI to write to").choices(["codex"]).makeOptionMandatory();
 
   const program = new Command("hermitcrab").description("Move your AI setup and memory from one AI to another.").version(version);
-  program.addCommand(act("port", "collect from one AI, save, and write to another", async (job) => {
-    const pushed = await push(job);
-    if (isEmpty(pushed.contents)) {
-      terminal.say("Your store is empty, so nothing is written to Codex.");
-      return job.dry && pushed.open ? NEEDS_USER : DONE;
-    }
-    return (await pull(job, pushed.contents, world.env)) || (job.dry && pushed.open) ? NEEDS_USER : DONE;
-  }, [from().makeOptionMandatory(), to()]));
-  program.addCommand(act("push", "collect what's new and save what you accept", async (job) => ((await push(job)).open && job.dry ? NEEDS_USER : DONE), [from().default("claude-code")]));
+  const done = async (waits: Promise<boolean>) => ((await waits) ? NEEDS_USER : DONE);
+  program.addCommand(act("port", "collect from one AI, save, and write to another", (job) => done(move(job, { from: "claude-code", to: "codex" })), [from().makeOptionMandatory(), to()]));
+  program.addCommand(act("push", "collect what's new and save what you accept", (job) => done(move(job, { from: "claude-code" })), [from().default("claude-code")]));
   program.addCommand(act("pull", "write what's saved to an AI", async (job) => {
     const contents = await job.store.read();
     if (isEmpty(contents)) {
@@ -89,12 +89,12 @@ export async function run(args: string[], world: World): Promise<number> {
       terminal.say("Two computers changed the same things in your store. Nothing was written. Choose between them first with: hermitcrab push");
       return NEEDS_USER;
     }
-    return (await pull(job, contents, world.env, "- What was left out while collecting: see hermitcrab status")) ? NEEDS_USER : DONE;
+    return done(move(job, { to: "codex" }, contents));
   }, [to()]));
   program.addCommand(act("status", "show what changed, and write nothing", async (job) => {
-    await push(job);
+    await move(job, { from: "claude-code" });
     const contents = await job.store.read();
-    if (!isEmpty(contents) && contents.clashes.length === 0 && !contents.factClashes) await pull(job, contents, world.env);
+    if (!isEmpty(contents) && contents.clashes.length === 0 && !contents.factClashes) await move(job, { to: "codex" }, contents);
     return DONE;
   }, [], false));
   program.addCommand(act("undo", "take back the last pull", undo));
@@ -130,9 +130,6 @@ async function look(job: Job, fn: (job: Job) => Promise<number>): Promise<number
   return cut && code === DONE ? NEEDS_USER : code;
 }
 
-/** Nothing was ever saved. A store that was emptied since still has things to take out of an AI. */
-const isEmpty = ({ setup, facts, version }: Contents) => setup.size === 0 && facts.length === 0 && version.general.length === 0 && version.personal.length === 0;
-
 const names = (files: string[]) => files.map((path) => `~/${oneLine(path)}`).join(", ");
 
 async function finishCutOff(job: Job): Promise<boolean> {
@@ -160,7 +157,7 @@ async function undo(job: Job): Promise<number> {
   }
   terminal.say([`The last pull was on ${last.time.slice(0, 10)}.`, "Undoing it would:", ...last.files.map(({ path, isNew }) => `  ${isNew ? "delete  " : "put back"}  ~/${oneLine(path)}`)].join("\n"));
   if (dry) return NEEDS_USER;
-  if ((await askOr(terminal, "Nothing was put back.", `Put back everything as it was before (${count(last.files.length, "file")})?`, [{ key: "y", label: "yes" }, { key: "n", label: "no" }])) !== "y") {
+  if (!job.yes && (await askOr(terminal, "Nothing was put back.", `Put back everything as it was before (${count(last.files.length, "file")})?`, [{ key: "y", label: "yes" }, { key: "n", label: "no" }])) !== "y") {
     terminal.say("Nothing was changed.");
     return DONE;
   }

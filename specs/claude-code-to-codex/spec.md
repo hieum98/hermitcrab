@@ -81,12 +81,12 @@ A developer runs one command and their Claude Code setup and memory work in Code
   - push after pull -> no text from the personal store appears as setup.
 
 ### Milestone 4: the commands
-- R27. WHEN `push` runs, THE SYSTEM SHALL collect, compare with the store, show new, changed and removed items in groups, and save only what the user accepts.
-  - each group: accept all, choose, or skip; pairs and clashes are always asked one by one. A rejected fact does not come back.
+- R27. WHEN `push` runs, THE SYSTEM SHALL collect, compare with the store, show new, changed and removed items in groups, and save only what the user accepts. One yes takes all suggested answers (self-check R14).
+  - each group: accept all, choose, or skip, for whoever wants to go through them; pairs and clashes are always asked one by one. A rejected fact does not come back.
 - R28. WHEN `pull --to codex` runs, THE SYSTEM SHALL show every file to add, change or remove, every command Codex could then run, and what is left out, and write only after a yes.
 - R29. WHEN `port --from claude-code --to codex` runs, THE SYSTEM SHALL do both in one go. `status` lists changes and writes nothing; `undo` undoes the last pull.
 - R30. WHEN any of these runs a second time with nothing changed, THE SYSTEM SHALL say so and write nothing. WHEN one skill and one fact were edited, exactly two changes show and both reach Codex.
-- R31. IF there is no terminal, or `--dry-run` is given, THE SYSTEM SHALL write nothing and exit 2 when something needs a yes. Exit codes: 0 done, 1 error, 2 needs the user, 3 stopped by a privacy check.
+- R31. IF there is no terminal and no `--yes`, or `--dry-run` is given, THE SYSTEM SHALL write nothing and exit 2 when something needs a yes. Exit codes: 0 done, 1 error, 2 needs the user, 3 stopped by a privacy check.
 - R32. Key values SHALL appear in no store, plan, report, error, log or backup made by `push`. Property: 20 planted keys across all inputs, none found in anything Hermitcrab writes outside Codex's own backup.
 - R33. IF the run is cut off at any write, THE SYSTEM SHALL lose nothing, and the next run SHALL finish or undo it.
 
@@ -116,6 +116,7 @@ Answers to the review of 2026-12-22 (Hieu: "Questions: as your rec but shouldn't
 - MODIFIED R5: a file named inside a sentence arrives too. Before, it was only listed.
 - MODIFIED R23: a fact keeps its heading.
 - MODIFIED R25: both files are read and carried whole. The reason for the warning is corrected: Codex 0.179.0 warns above 32 KiB and reads the file in the home folder whole.
+- MODIFIED R27, R28, R29 and R31 later that day, with Hieu's wish for as few manual steps as possible: see `specs/self-check/spec.md`, R14 to R19.
 - The two new wishes in the same message, Codex checking itself after a sync and syncing chats, get specs of their own.
 
 Decided by the agent, open to Hieu's veto:

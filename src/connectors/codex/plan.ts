@@ -56,9 +56,27 @@ export async function planCodex(setup: Setup, realHome: string, written: Written
   return { target: "codex", changes: changes.sort((a, b) => (a.path < b.path ? -1 : 1)), leftOut };
 }
 
+interface Converted {
+  instructions: string;
+  files: Map<string, SetupEntry>;
+}
+
+/** The last conversion. While the user goes through the list, only the facts may change, and starting rulesync takes a second. */
+let last: { key: string; got: Converted; leftOut: LeftOut[] } | undefined;
+
 /** Has rulesync write Codex's files into an empty temporary home, and reads them back. */
-async function convert(files: Map<string, SetupEntry>, leftOut: LeftOut[]): Promise<{ instructions: string; files: Map<string, SetupEntry> }> {
+async function convert(files: Map<string, SetupEntry>, leftOut: LeftOut[]): Promise<Converted> {
   if (files.size === 0) return { instructions: "", files: new Map() };
+  const key = JSON.stringify([...files].map(([path, entry]) => [path, sha256(entry.bytes), entry.executable]));
+  if (last?.key !== key) {
+    const mine: LeftOut[] = [];
+    last = { key, got: await convertAfresh(files, mine), leftOut: mine };
+  }
+  leftOut.push(...last.leftOut);
+  return { instructions: last.got.instructions, files: new Map(last.got.files) };
+}
+
+function convertAfresh(files: Map<string, SetupEntry>, leftOut: LeftOut[]): Promise<Converted> {
   return withTempHome(async (temp) => {
     await writeTree(join(temp, ".rulesync"), files);
     await mkdir(join(temp, ".codex"), { recursive: true });

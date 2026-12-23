@@ -14,6 +14,8 @@ export interface Item {
   name: string;
   lines: string[];
   take(): void;
+  /** Take it, but in the user's own words. */
+  reword?: (text: string) => void;
   /** Never show it again. */
   reject?: () => void;
   /** Take it, but let it count elsewhere: for every project, or only for the one it came from. */
@@ -211,10 +213,13 @@ function compareFacts(memory: Memory, store: Contents, last: Agreed | null, toda
     next.set(id, { ...fact, sources: isKnown ? sources : [...others, item.source] });
     decided.set(keyOf(item), { fact: id });
   };
-  const add = (item: Found, scope = item.scope): string => {
+  const add = (item: Found, scope = item.scope, own?: string): string => {
     // The user can let one text from two projects count everywhere. That's still one fact.
-    const twin = [...next.values()].find((fact) => fact.status === "active" && fact.scope === scope && print(fact) === print(item));
-    const { source, project: _, ...rest } = item;
+    const twin = [...next.values()].find((fact) => fact.status === "active" && fact.scope === scope && print(fact) === (own === undefined ? print(item) : print({ text: own })));
+    const { source, project: _, ...found } = item;
+    // The heading was part of the line the user replaced.
+    const { under: __, ...bare } = found;
+    const rest = own === undefined ? found : { ...bare, text: own };
     const id = twin?.id ?? randomUUID();
     if (!twin) next.set(id, { id, ...rest, scope, home: "personal", status: "active", sources: [source], approved: today, updated: today, replaces: [] });
     link(id, item);
@@ -226,9 +231,9 @@ function compareFacts(memory: Memory, store: Contents, last: Agreed | null, toda
     next.set(id, { id, ...rest, home: "personal", status: "rejected", sources: [source], approved: null, updated: today, replaces: [] });
     decided.set(keyOf(item), { fact: null });
   };
-  const update = (id: string, item: Found) => {
+  const update = (id: string, item: Found, own?: string) => {
     const { under: _, ...rest } = saved(id);
-    next.set(id, { ...rest, text: item.text, ...(item.under && { under: item.under }), kind: item.kind, approved: today, updated: today });
+    next.set(id, { ...rest, text: own ?? item.text, ...(own === undefined && item.under && { under: item.under }), kind: item.kind, approved: today, updated: today });
     link(id, item);
     settle(id);
   };
@@ -295,10 +300,10 @@ function compareFacts(memory: Memory, store: Contents, last: Agreed | null, toda
       }),
     ],
     groups: [
-      { title: "New in memory", items: [...matched.fresh].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0)).map((item) => ({ name: factLine(item), lines: [], take: () => void add(item), reject: () => refuse(item), elsewhere: elsewhere(item) })) },
+      { title: "New in memory", items: [...matched.fresh].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0)).map((item) => ({ name: factLine(item), lines: [], take: () => void add(item), reword: (text: string) => void add(item, item.scope, text), reject: () => refuse(item), elsewhere: elsewhere(item) })) },
       { title: "Changed in memory", items: updates.map(({ fact, found: item }) => {
         const [before, after] = twoVersions(fact, item);
-        return { name: after, lines: [`was: ${before}`], take: () => update(fact.id, item) };
+        return { name: after, lines: [`was: ${before}`], take: () => update(fact.id, item), reword: (text: string) => update(fact.id, item, text) };
       }) },
     ] satisfies Group[],
     // A fact that's part of a question is settled there. One that may be a held-back line isn't gone.

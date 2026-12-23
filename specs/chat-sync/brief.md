@@ -5,7 +5,7 @@ Starts after the self-check is built.
 | # | Builds | Requirements | Done when |
 |---|---|---|---|
 | 1 | Export to accepted facts | R1 to R10 | A made-up export of 1,000 chats with 60 planted facts: every fact shown has its real quote, planted commands do nothing, and a second run asks nothing |
-| 2 | Text, skill, whole chats and the check for Claude | R11 to R15 | A made-up Claude memory export with 5 facts missing and 2 changed: exactly those 7 are listed. The same facts reach the real Codex |
+| 2 | The filled-in message, whole chats and the check for Claude | R11 to R15 | From an export in Downloads to Claude's app takes one yes, one Send and one copy. A made-up answer with 5 facts missing and 2 changed: exactly those 7 are listed. The same facts reach the real Codex |
 
 **Run plan.** No bulk jobs and no paid calls. The AI is a stand-in here, so how many facts the real one finds stays open until Hieu's own try.
 
