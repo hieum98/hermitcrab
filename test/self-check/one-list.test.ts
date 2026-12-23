@@ -2,38 +2,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { run, type Choice } from "../../src/cli/run.ts";
 import { fill, home, KEY, ordinary, codexHome, snapshot } from "../claude-code-to-codex/homes.ts";
-import { facts, machine, memoryFolder, about, PORT, PULL, saved, withMemory } from "../claude-code-to-codex/cli.ts";
+import { facts, memoryFolder, about, PORT, PULL, saved, withMemory } from "../claude-code-to-codex/cli.ts";
+import { press } from "./press.ts";
 
-/** Presses these keys one after the other. What the user writes stands behind a colon. */
-export async function press(command: string, dir: string, keys: string[], more: { interactive?: boolean; env?: NodeJS.ProcessEnv } = {}) {
-  const said: string[] = [];
-  const asked: { question: string; choices: Choice[] }[] = [];
-  const left = [...keys];
-  const code = await run(command.split(" "), {
-    home: dir, env: { HERMITCRAB_HOME: machine(dir), ...more.env }, platform: "linux", now: new Date("2026-12-22T10:00:00Z"),
-    terminal: {
-      interactive: more.interactive ?? true,
-      say: (text) => void said.push(text),
-      ask: async (question, choices) => {
-        asked.push({ question, choices });
-        said.push(question);
-        const key = left.shift();
-        if (key === undefined || !choices.some((c) => c.key === key)) throw new Error(`"${key}" isn't an answer to: ${question}\n${choices.map((c) => c.key).join()}`);
-        return key;
-      },
-      write: async (question) => {
-        said.push(question);
-        const text = left.shift() ?? "";
-        if (!text.startsWith(":")) throw new Error(`Expected to write for: ${question}`);
-        return text.slice(1);
-      },
-    },
-  });
-  expect(left).toEqual([]);
-  return { code, said: said.join("\n"), asked };
-}
 const agents = (dir: string) => readFile(join(dir, ".codex/AGENTS.md"), "utf8");
 /** The number that stands in front of a line in the list. */
 const numberOf = (said: string, text: string) => new RegExp(`^ *(\\d+)  .*${text}`, "m").exec(said)?.[1] ?? "none";
@@ -49,6 +21,11 @@ describe("R14: one list, one yes", () => {
     // Everything stood there before the yes.
     const before = got.said.slice(0, got.said.indexOf(got.asked[0]?.question ?? ""));
     for (const text of ["rule git", "skill review", "Prefers tabs", "Has a dog", "~/.codex/AGENTS.md", "npx -y files-mcp"]) expect(before).toContain(text);
+  });
+
+  it("test_r14_nothing_stands_in_the_list_twice", async () => {
+    const got = await press(`${PORT} --dry-run`, await withMemory(ordinary, "Prefers tabs"), []);
+    expect(got.said.match(/^ +\d+ {2}.*files$/gm)).toEqual([expect.stringContaining("servers: files")]);
   });
 
   it("test_r14_nothing_is_saved_before_the_yes", async () => {

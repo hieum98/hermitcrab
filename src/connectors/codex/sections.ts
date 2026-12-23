@@ -104,3 +104,12 @@ function blocks(text: string): { name: string; text: string }[] {
   }
   return out;
 }
+
+/** The servers that Hermitcrab wrote, also when someone edited or removed one since. */
+export function wroteServers(text: string): string[] {
+  try {
+    return Object.keys(JSON.parse(TOML_END.exec(text)?.[1] ?? "{}") as object).map((name) => name.replace(/^mcp_servers\./, ""));
+  } catch {
+    return [];
+  }
+}

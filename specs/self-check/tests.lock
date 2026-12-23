@@ -1,2 +1,4 @@
 # from: spec.md@f10ca628 core.md@9ffd184d brief.md@9a468a97
-5682e39445429f85ad6bd32708b995be92484fb06ad89cda5d5b9c98612055bc  test/self-check/one-list.test.ts
+fbc35d4820aca23120cf54389872511cb9d249103eee29dbf70813a583997898  test/self-check/arrived.test.ts
+d7ce11b16c0314202ccffbd9ae9419208494644fa84c773ccca83455de941c80  test/self-check/one-list.test.ts
+db8190f1ddb06595961218dd746c6e44301b8f7ed208bf8a431338797ba5027c  test/self-check/press.ts

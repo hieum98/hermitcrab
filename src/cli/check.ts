@@ -1,0 +1,34 @@
+import { readWritten } from "../apply/apply.ts";
+import { whatLoaded, type Loaded } from "../connectors/codex/loaded.ts";
+import type { Contents } from "../core/types.ts";
+import type { Job } from "./push.ts";
+import { count, oneLine } from "./words.ts";
+
+/** What the check found, as lines for the report. */
+export interface Checked {
+  /** One line that says what's loaded, or why nobody knows. */
+  summary: string;
+  ran: boolean;
+  /** What the user has to do something about. */
+  problems: string[];
+  notes: string[];
+}
+
+/** Asks Codex what it loaded. Null when nothing was ever written for it. */
+export async function checkArrived(job: Job, contents: Contents): Promise<Checked | null> {
+  const written = await readWritten(job.machine);
+  if (Object.keys(written).length === 0) return null;
+  const got = await whatLoaded(job.home, job.env, contents, written);
+  if (got === null) return { summary: "Codex isn't installed here, so nobody checked what it loads.", ran: false, problems: [], notes: [] };
+  if (typeof got === "string") return { summary: got, ran: false, problems: [got], notes: [] };
+  return {
+    summary: say(got), ran: true,
+    problems: got.problems.map(({ item, reason }) => oneLine(`${item}: ${reason}`)),
+    notes: got.unseen.map((item) => oneLine(`${item}: Written, but Codex doesn't show whether it loaded.`)),
+  };
+}
+
+function say({ rules, skills, servers, facts }: Loaded): string {
+  const parts = [[rules, "rule"], [skills, "skill"], [servers, "server"], [facts, "fact"]].filter(([n]) => Number(n) > 0).map(([n, name]) => count(Number(n), String(name)));
+  return parts.length === 0 ? "Codex loaded none of what was written." : `Codex loaded ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]}.`;
+}

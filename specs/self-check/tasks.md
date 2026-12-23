@@ -7,8 +7,8 @@
 - [x] S3. Own words, `--yes`, the report. (R16, R18, R19)
 
 ## Milestone 2: did it arrive?
-- [ ] S4. Tests for R1 to R5, seen failing, locked.
-- [ ] S5. The program, what it loaded, `hermitcrab check`. (R1 to R5)
+- [x] S4. Tests for R1 to R5, seen failing, locked.
+- [x] S5. The program, what it loaded, `hermitcrab check`. (R1 to R5)
 
 ## Milestone 3: does it fit?
 - [ ] S6. Tests for R6 to R13, seen failing, locked.

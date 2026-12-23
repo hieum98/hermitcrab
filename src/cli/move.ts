@@ -3,6 +3,7 @@ import { planCodex } from "../connectors/codex/plan.ts";
 import type { Contents, LeftOut, Plan } from "../core/types.ts";
 import { noteWithKey } from "../guard/scanner.ts";
 import type { Agreed } from "../machine/state.ts";
+import { checkArrived, type Checked } from "./check.ts";
 import { keysOf, printOf, showPlan } from "./pull.ts";
 import { gather, type Gathered, type Job } from "./push.ts";
 import { review, showList, type Answers, type Draft } from "./review.ts";
@@ -86,8 +87,9 @@ export async function move(job: Job, { from, to }: { from?: "claude-code"; to?: 
   const plan = key === "y" && draft.plan && draft.plan.changes.length > 0 ? draft.plan : null;
   if (plan) await applyPlan(plan, { home, machine });
   else if (draft.canSaveOnly) terminal.say("Nothing was written to Codex.");
-  if (wrote || plan) report(job, draft, wrote, plan, [...(gathered?.leftOut ?? []), ...(plan?.leftOut ?? [])], waiting);
-  return waiting.length > 0;
+  const checked = plan ? await checkArrived(job, draft.contents) : null;
+  if (wrote || plan) report(job, draft, { wrote, plan, checked, waiting, leftOut: [...(gathered?.leftOut ?? []), ...(plan?.leftOut ?? [])] });
+  return waiting.length > 0 || (checked?.problems.length ?? 0) > 0;
 }
 
 /** Asks what has no good suggestion, before the list. */
@@ -117,10 +119,11 @@ async function sayPlan(plan: Plan, contents: Contents, hint: string, job: Job): 
 }
 
 /** What came of the run, in a few lines. */
-function report({ terminal, env }: Job, { contents, saved }: Move, wrote: boolean, plan: Plan | null, leftOut: LeftOut[], waiting: string[]): void {
+function report({ terminal, env }: Job, { contents, saved }: Move, { wrote, plan, checked, waiting, leftOut }: { wrote: boolean; plan: Plan | null; checked: Checked | null; waiting: string[]; leftOut: LeftOut[] }): void {
   const parts = [saved.setup > 0 ? count(saved.setup, "part of your setup", "parts of your setup") : "", saved.facts > 0 ? count(saved.facts, "fact") : "", saved.changed > 0 ? count(saved.changed, "change") : ""].filter(Boolean);
   const needs = [
-    ...(plan ? keysOf(plan, contents).filter((key) => !env[key.name]).map((key) => `Set ${key.name} in the shell that starts Codex. The server ${key.usedBy} needs it.`) : []),
+    ...(checked?.problems ?? []),
+    ...(plan && !checked?.ran ? keysOf(plan, contents).filter((key) => !env[key.name]).map((key) => `Set ${key.name} in the shell that starts Codex. The server ${key.usedBy} needs it.`) : []),
     ...waiting,
   ];
   const lost = reasons(leftOut).length;
@@ -128,6 +131,7 @@ function report({ terminal, env }: Job, { contents, saved }: Move, wrote: boolea
     "\nReport",
     ...(wrote ? [`  Moved:             ${parts.join(", ") || "your choices"}, saved in your store`] : []),
     ...(plan ? [`  Written to Codex:  ${count(plan.changes.length, "file")}`] : []),
+    ...(checked ? [`  ${checked.ran ? "Checked:    " : "Not checked:"}       ${checked.summary}`, ...checked.notes.map((note) => `    - ${note}`)] : []),
     ...(lost > 0 ? [`  Not moved:         ${count(lost, "thing")}, listed above`] : []),
     needs.length > 0 ? `  Needs you:\n${needs.map((need) => `    - ${need}`).join("\n")}` : "  Needs you:         nothing",
     ...(plan ? ["  To take back what was written: hermitcrab undo"] : []),

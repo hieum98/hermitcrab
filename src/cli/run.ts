@@ -5,6 +5,7 @@ import { lastRun, putBackCutOff, undoLast, wasCutOff } from "../apply/apply.ts";
 import { UserError } from "../core/types.ts";
 import { machineFolder, withLock } from "../machine/folder.ts";
 import { localStore } from "../stores/local.ts";
+import { checkArrived } from "./check.ts";
 import { isEmpty, move } from "./move.ts";
 import { KeyFound, type Job } from "./push.ts";
 import { askOr, safe, Stopped } from "./terminal.ts";
@@ -91,6 +92,15 @@ export async function run(args: string[], world: World): Promise<number> {
     }
     return done(move(job, { to: "codex" }, contents));
   }, [to()]));
+  program.addCommand(act("check", "ask Codex what it loaded, and look for lines that don't fit it", async (job) => {
+    const checked = await checkArrived(job, await job.store.read());
+    if (!checked) {
+      terminal.say("Nothing was written to Codex yet, so there's nothing to check. Run this first: hermitcrab port --from claude-code --to codex");
+      return NEEDS_USER;
+    }
+    terminal.say([checked.summary, ...[...checked.problems, ...checked.notes].filter((line) => line !== checked.summary).map((line) => `- ${line}`)].join("\n"));
+    return checked.ran && checked.problems.length === 0 ? DONE : NEEDS_USER;
+  }, [], false));
   program.addCommand(act("status", "show what changed, and write nothing", async (job) => {
     await move(job, { from: "claude-code" });
     const contents = await job.store.read();

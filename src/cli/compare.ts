@@ -131,7 +131,7 @@ async function compareSetup(here: Setup, store: Contents, last: Agreed | null) {
   });
   // New servers are one item: a first run would otherwise ask about each.
   const newServers = [...units].filter(([unit, parts]) => isNew(unit) && parts.every((part) => isServer(part.path)));
-  const all = [...units].filter((entry) => !newServers.includes(entry));
+  const all = [...units].filter(([unit]) => !newServers.some(([server]) => server === unit));
   const serverItem: Item[] = newServers.length === 0 ? [] : [{ name: `servers: ${newServers.map(([unit]) => unit.slice("server ".length)).join(", ")}`, lines: [], take: () => newServers.forEach(([, parts]) => parts.forEach((part) => put(part, part.result))) }];
   return {
     next, agreed, questions, notes,
