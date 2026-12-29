@@ -1,0 +1,22 @@
+<!-- from: spec.md@52d7cdf7 core.md@747746e4 brief.md@0d64d4d7 -->
+# Tasks: what the first real setup showed
+
+## Milestone 1: memory keeps its meaning
+- [ ] V1. Tests for R1 to R6, seen failing, locked.
+- [ ] V2. Scope by type, the home folder behind a link. (R3, R4)
+- [ ] V3. `about-me` by folder and file, folders in the block. (R5, R6)
+- [ ] V4. Memory left as it is, bare names in quotes and code. (R1, R2)
+- [ ] V5. Coverage, fresh review and its fixes.
+
+## Milestone 2: each project's instructions reach Codex
+- [ ] V6. Tests for R7 to R13, seen failing, locked.
+- [ ] V7. Links in a plan: made, undone, cut off. (R7, R9, R10)
+- [ ] V8. Which projects, what's reported, what was turned down. (R8, R11 to R13)
+- [ ] V9. Coverage, fresh review and its fixes.
+
+## Milestone 3: a truthful report, newer packages, the real try
+- [ ] V10. Tests for R14 and R15, seen failing, locked.
+- [ ] V11. Plugins and account skills in the report, processor time. (R14, R15)
+- [ ] V12. Packages, one at a time. (R16)
+- [ ] V13. Dry run on the real setup, full cycle on a copy. (R17, R18)
+- [ ] V14. Coverage, fresh review and its fixes, the packet.
