@@ -40,7 +40,7 @@ const SURE = MODELS.filter((find) => /claude|agents|model/.test(find.source));
 const PROGRAM = /\b(?:API|SDK|endpoint|pricing)\b/;
 
 type Swap = { find: RegExp; to: string | null; why: string };
-const tool = (name: string, to: string | null, what = `\`${name}\``): Swap => ({ find: new RegExp(String.raw`\b(?:the )?\x60?${name}\x60?(?: tool)?\b\x60?`, "g"), to, why: `${what} is a tool of Claude Code. Codex doesn't have it.` });
+const tool = (name: string, to: string | null, what = `\`${name}\``): Swap => ({ find: new RegExp(String.raw`(?:\bthe )?(?:\x60${name}\x60|\b${name}\b)(?: tool\b)?`, "g"), to, why: `${what} is a tool of Claude Code. Codex doesn't have it.` });
 const TOOLS: Swap[] = [
   tool("WebSearch", "web search"), tool("WebFetch", "web search"), tool("TodoWrite", "a written plan"), tool("MultiEdit", "`apply_patch`"), tool("AskUserQuestion", "the `request_user_input_async` tool"),
   { find: /\bthe `?(?:Task|Agent)`? tool\b/g, to: "the `spawn_agent` tool", why: "The tool that starts a helper has another name in Codex." },
@@ -82,12 +82,28 @@ export function findMisfits(contents: Pick<Contents, "setup" | "facts">, models:
   return [...found.values()];
 }
 
-/** Whether a part of a line stands in quotes or in code, where a name takes no backticks of its own. */
-function isQuoted(line: string, from: number, to: number): boolean {
-  const [before, after] = [line.slice(0, from), line.slice(to)];
-  const isInside = (sign: string) => before.split(sign).length % 2 === 0 && after.includes(sign);
-  return isInside("`") || isInside('"') || (/['\u2018\u201c]$/.test(before) && /^['\u2019\u201d]/.test(after));
+type Span = [from: number, to: number];
+/** The code spans of a line, with their backticks: as many at the end as at the start. */
+function codeSpans(line: string): Span[] {
+  const runs = [...line.matchAll(/`+/g)];
+  const spans: Span[] = [];
+  for (let n = 0; n < runs.length; n++) {
+    const end = runs.findIndex((run, i) => i > n && run[0].length === runs[n]?.[0].length);
+    if (end < 0) continue;
+    spans.push([runs[n]?.index ?? 0, (runs[end]?.index ?? 0) + (runs[end]?.[0].length ?? 0)]);
+    n = end;
+  }
+  return spans;
 }
+/** What stands between quotation marks. The sign for inches and the one in "it's" follow a letter or a number, so they open nothing. */
+const QUOTES = /(?<![\p{L}\p{N}])(["'])(?=\S).*?(?<=\S)\1(?![\p{L}\p{N}])|\u201c[^\u201c\u201d]*\u201d|\u2018[^\u2018]*?\u2019(?!\p{L})/gu;
+/** Whether a part of a line stands inside one of these, and isn't all of it. */
+const isInside = (spans: Span[], from: number, to: number) => spans.some(([a, b]) => a < to && from < b && !(from <= a && b <= to));
+/** Whether a name takes no backticks of its own here: in quotes or in code. */
+const isQuoted = (line: string, from: number, to: number) => isInside(codeSpans(line), from, to) || isInside([...line.matchAll(QUOTES)].map((match): Span => [match.index, match.index + match[0].length]), from, to);
+/** New words for a part of a line. Inside a code span its backticks stay, and the new words bring none. */
+const inPlace = (line: string, at: number, match: string, to: string) =>
+  isInside(codeSpans(line), at, at + match.length) ? `${/^`*/.exec(match)?.[0] ?? ""}${to.replaceAll("`", "")}${/`*$/.exec(match)?.[0] ?? ""}` : to;
 
 /** Codex's models that come closest to one of Claude's. */
 function choices(name: string, models: Model[] | null): string[] {
@@ -104,10 +120,11 @@ function judge(line: string, models: Model[] | null, hasClaude: boolean, paths: 
   const swap = (find: RegExp, to: string | null | ((match: string) => string | null), why: string) => {
     if (!new RegExp(find.source, find.flags.replace("g", "")).test(text)) return;
     whys.push(why);
-    text = text.replace(find, (match) => {
+    text = text.replace(find, (match, ...rest: unknown[]) => {
       const next = typeof to === "function" ? to(match) : to;
       if (next === null) isKnown = false;
-      return next ?? match;
+      const [at, whole] = rest.filter((part) => part !== undefined).slice(-2) as [number, string];
+      return next === null ? match : inPlace(whole, at, match, next);
     });
   };
   for (const { find, to, why } of TOOLS) swap(find, to, why);

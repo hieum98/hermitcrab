@@ -14,6 +14,8 @@ export function decodeExactly(bytes: Uint8Array): string | null {
     return null;
   }
 }
+/** Signs that steer what is shown, or turn it around. */
+export const ODD = /[\p{Cc}\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
 export const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 /** A file's bytes, or null when there's no such file. */

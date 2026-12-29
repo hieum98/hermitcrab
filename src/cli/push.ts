@@ -76,6 +76,7 @@ export async function gather(job: Job): Promise<Gathered | null> {
   for (const { decision, apply } of decisionsOf(found)) apply({ key: decision.suggested });
   const notes: string[] = [];
   if (!open && heldBack) notes.push("Claude Code: nothing to save. Some of it was held back, see below.");
+  else if (!open && differs(found.draft().next, settled.contents)) notes.push("Claude Code: the same memory, in another order or under another name.");
   else if (!open) notes.push("Claude Code: nothing has changed since the last push.");
   else if (changes > 0) notes.push(last ? `Claude Code: ${count(changes, "change")} since the last push.` : `Claude Code: ${count(changes, "thing")} found.`);
   notes.push(...found.notes);
@@ -98,7 +99,9 @@ export async function gather(job: Job): Promise<Gathered | null> {
       fresh.questions.forEach((question, n) => question.answer(settledNow[n] ?? question.choices.at(-1)?.key ?? ""));
       const { next, agreed } = fresh.draft();
       await checkAll(next, before, allowed);
-      return { decisions: decisions.map(({ decision }) => decision), contents: { ...settled.contents, ...next }, agreed, saved };
+      // Codex gets exactly what the store holds, also when what's new isn't worth a save.
+      const facts = differs(next, settled.contents) ? next.facts : settled.contents.facts;
+      return { decisions: decisions.map(({ decision }) => decision), contents: { ...settled.contents, ...next, facts }, agreed, saved };
     },
     async save(contents, agreed) {
       const writes = settled.questions > 0 || differs(contents, settled.contents);
@@ -143,11 +146,13 @@ function decisionsOf(found: Comparison): { decision: Decision; apply(answer: Ans
   return [...items, ...removed];
 }
 
-/** Whether the store would hold something else. New places where the same fact stands aren't worth a save of their own. */
+/** Whether the store would hold something else. A new place where the same fact stands isn't worth a save of its own, but one it left is. */
 function differs(next: Pick<Contents, "setup" | "keys" | "facts" | "fixes">, now: Contents): boolean {
   const facts = (list: Fact[]) => JSON.stringify([...list].sort((a, b) => (a.id < b.id ? -1 : 1)).map(({ sources: _, ...fact }) => Object.entries(fact).sort(([a], [b]) => (a < b ? -1 : 1))));
   const files = (map: Contents["setup"]) => [...map].map(([path, entry]) => `${path} ${entry.executable} ${Buffer.from(entry.bytes).toString("base64")}`).sort().join("\n");
-  return files(next.setup) !== files(now.setup) || facts(next.facts) !== facts(now.facts) || JSON.stringify(next.keys) !== JSON.stringify(now.keys) || JSON.stringify(next.fixes ?? []) !== JSON.stringify(now.fixes ?? []);
+  const places = new Map(next.facts.map(({ id, sources }) => [id, new Set(sources.map(({ ai, ref }) => `${ai} ${ref}`))]));
+  const hasMoved = now.facts.some(({ id, status, sources }) => status === "active" && sources.some(({ ai, ref }) => places.get(id)?.has(`${ai} ${ref}`) === false));
+  return hasMoved || files(next.setup) !== files(now.setup) || facts(next.facts) !== facts(now.facts) || JSON.stringify(next.keys) !== JSON.stringify(now.keys) || JSON.stringify(next.fixes ?? []) !== JSON.stringify(now.fixes ?? []);
 }
 
 /** Takes out every file that looks like it holds a key, and a skill as a whole. It's reported, and not taken for removed. */

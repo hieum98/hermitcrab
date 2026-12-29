@@ -25,7 +25,7 @@ export interface Setup {
 
 /** One change to an AI's files. Nothing is written until the user agrees. */
 export interface Change {
-  /** Relative to the home folder. */
+  /** Relative to the home folder. Absolute for a link in a project. */
   path: string;
   action: "create" | "update" | "delete";
   /** Hash of the file now, or null when there is none. */
@@ -37,6 +37,8 @@ export interface Change {
   runs: string[];
   /** The user has text of their own in this file, so its permissions stay as they are. */
   shared?: boolean;
+  /** Not a file but a link with this target, relative to the folder it stands in. `after` holds the same as text. */
+  link?: string;
 }
 
 export interface Plan {

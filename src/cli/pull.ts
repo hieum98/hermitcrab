@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { shownPath } from "../core/paths.ts";
 import type { Change, Contents, KeyRef, Plan, SetupEntry } from "../core/types.ts";
 import type { Job } from "./push.ts";
 import { changedLines, count, oneLine } from "./words.ts";
@@ -11,7 +12,7 @@ const WORD = { create: "new", update: "change", delete: "remove" };
 export async function showPlan(plan: Plan, contents: Contents, { home, terminal, env }: Job): Promise<void> {
   const { changes } = plan;
   terminal.say(`\nCodex: ${count(changes.length, "file")} would change.`);
-  for (const change of changes) terminal.say([`  ${WORD[change.action].padEnd(6)}  ~/${oneLine(change.path)}`, `          ${oneLine(change.why)}`, ...(await linesOf(home, change)).map((line) => `          ${line}`)].join("\n"));
+  for (const change of changes) terminal.say([`  ${WORD[change.action].padEnd(6)}  ${oneLine(shownPath(change.path, home))}`, `          ${oneLine(change.why)}`, ...(await linesOf(home, change)).map((line) => `          ${line}`)].join("\n"));
   const runs = [...new Set(changes.flatMap((change) => change.runs.map(oneLine)))];
   if (runs.length > 0) terminal.say(["\nCodex could then run, or connect to:", ...runs.map((command) => `  ${command}`)].join("\n"));
   const keys = keysOf(plan, contents);

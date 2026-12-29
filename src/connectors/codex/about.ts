@@ -1,5 +1,6 @@
 import type { Fact, SetupEntry } from "../../core/types.ts";
-import { ABOUT_MARK, encode, joinFrontmatter } from "../files.ts";
+import type { Place } from "../claude-code/projects.ts";
+import { ABOUT_MARK, encode, joinFrontmatter, ODD } from "../files.ts";
 
 /** The most bytes the block in AGENTS.md may take, its two mark lines included. */
 export const BLOCK_LIMIT = 4096;
@@ -21,7 +22,7 @@ const newestFirst = (a: Fact, b: Fact) => {
 };
 
 /** The memory file a fact stood in. Other notes name it, like [[this]]. */
-const fileOf = (fact: Fact) => /^projects\/[^/]+\/memory\/(.+)\.md#[^#]*$/i.exec(fact.sources[0]?.ref ?? "")?.[1]?.replace(/\s+/g, " ") ?? "";
+const fileOf = (fact: Fact) => /^projects\/[^/]+\/memory\/(.+)\.md#[^#]*$/i.exec(fact.sources[0]?.ref ?? "")?.[1]?.replace(/\s+/g, " ").replace(new RegExp(`${ODD.source}|\``, "gu"), "") ?? "";
 
 /** One project's facts, file by file, each in the file's own order: a reason stays with its rule. */
 function byFile(facts: Fact[]): string {
@@ -35,10 +36,14 @@ function byFile(facts: Fact[]): string {
 /** Tells Codex where to open the skill first. Folders that don't fit are counted. */
 function whereToOpen(folders: string[], skillName: string): string {
   if (folders.length === 0) return "";
-  const line = (n: number) => `\nBefore you work in one of these folders, open the \`${skillName}\` skill first, since it holds what the user wants there: ${folders.slice(0, n).map((folder) => `\`${folder}\``).join(", ")}${n < folders.length ? `, and ${folders.length - n} more` : ""}.\n`;
-  let n = folders.length;
-  while (n > 0 && size(line(n)) > FOLDERS) n--;
-  return n > 0 ? line(n) : "";
+  const line = (named: string[]) => {
+    const rest = folders.length - named.length;
+    if (named.length === 0) return `\nBefore you work in a project, open the \`${skillName}\` skill first, since it holds what the user wants in ${rest} ${rest === 1 ? "project" : "projects"}.\n`;
+    return `\nBefore you work in one of these folders, open the \`${skillName}\` skill first, since it holds what the user wants there: ${named.map((folder) => `\`${folder}\``).join(", ")}${rest > 0 ? `, and ${rest} more` : ""}.\n`;
+  };
+  const named: string[] = [];
+  for (const folder of folders) if (size(line([...named, folder])) <= FOLDERS) named.push(folder);
+  return line(named);
 }
 
 const FILES: { name: string; title: string; says: string; kinds: Fact["kind"][] }[] = [
@@ -52,21 +57,25 @@ const FILES: { name: string; title: string; says: string; kinds: Fact["kind"][] 
  * Writes what's known about the user: a short block that Codex always reads, and a skill with the rest.
  * Codex shows its model only a skill's name, so the block says what the skill holds and when to open it.
  * Without a name for the skill, or room for a block, the other one takes what it can. `missing` counts the rest.
- * `folders` holds the folder behind a project's name, as far as it's known.
+ * `places` holds the folders behind a project's name, as far as they're known.
  */
-export function writeAbout(facts: Fact[], skillName: string | null, canBlock = true, folders = new Map<string, string>()): { block: string; files: Map<string, SetupEntry>; missing: number } {
+export function writeAbout(facts: Fact[], skillName: string | null, canBlock = true, places = new Map<string, Place>()): { block: string; files: Map<string, SetupEntry>; missing: number } {
   const active = facts.filter((fact) => fact.status === "active").sort(newestFirst);
   const files = new Map<string, SetupEntry>();
   if (active.length === 0) return { block: "", files, missing: 0 };
 
   const everywhere = active.filter((fact) => fact.scope === "all");
   const inProjects = active.filter((fact) => fact.scope !== "all");
-  const names = [...new Set(inProjects.map((fact) => fact.scope.replace(/^project:/, "")))].sort();
+  const nameOf = (fact: Fact) => fact.scope.replace(/^project:/, "");
+  const names = [...new Set(inProjects.map(nameOf))].sort();
+  // One folder can have two names, and two memories then.
+  const headingOf = (name: string) => places.get(name)?.heading ?? name;
+  const headings = [...new Set(names.map(headingOf))];
   const rank = (fact: Fact) => RANK[fact.kind] ?? 9;
   const first = everywhere.filter((fact) => rank(fact) < 9).sort((a, b) => rank(a) - rank(b) || newestFirst(a, b));
 
   const title = "## About the user\n\n";
-  const pointer = `\nThe \`${skillName}\` skill holds more about the user, their projects and the people they work with. Open it when a request touches on any of those, or when knowing the user better would change your answer.\n${whereToOpen(names.flatMap((name) => folders.get(name) ?? []), skillName ?? "")}`;
+  const pointer = `\nThe \`${skillName}\` skill holds more about the user, their projects and the people they work with. Open it when a request touches on any of those, or when knowing the user better would change your answer.\n${whereToOpen([...new Set(names.flatMap((name) => places.get(name)?.folders ?? []))], skillName ?? "")}`;
   let room = !canBlock ? 0 : BLOCK_LIMIT - MARKS - size(title) - size(pointer);
   const inBlock: Fact[] = [];
   for (const fact of first) {
@@ -88,8 +97,8 @@ export function writeAbout(facts: Fact[], skillName: string | null, canBlock = t
     if (mine.length > 0) add(name, says, `# ${heading}\n\n${mine.sort((a, b) => rank(a) - rank(b) || newestFirst(a, b)).map(bullet).join("")}`);
   }
   if (inProjects.length > 0) {
-    const parts = names.map((name) => `## ${folders.get(name) ?? name}\n\n${byFile(inProjects.filter((fact) => fact.scope === `project:${name}`))}`);
-    add("projects.md", `one part per project: ${names.map((name) => folders.get(name) ?? name).join(", ")}`, `# Projects\n\nEach part holds only for the project it names.\n\n${parts.join("\n")}`);
+    const parts = headings.map((heading) => `## ${heading}\n\n${byFile(inProjects.filter((fact) => headingOf(nameOf(fact)) === heading))}`);
+    add("projects.md", `one part per project: ${headings.join(", ")}`, `# Projects\n\nEach part holds only for the project it names.\n\n${parts.join("\n")}`);
   }
   if (files.size > 0) {
     const main = joinFrontmatter(

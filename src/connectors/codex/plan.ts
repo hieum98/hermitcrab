@@ -5,7 +5,7 @@ import { parse, stringify } from "smol-toml";
 import { withTempHome } from "../../bridge/temp-home.ts";
 import { runRulesync } from "../../bridge/rulesync.ts";
 import type { Change, Fact, LeftOut, Plan, Setup, SetupEntry, Written } from "../../core/types.ts";
-import { foldersByName } from "../claude-code/projects.ts";
+import { placesByName, readProjects } from "../claude-code/projects.ts";
 import { decode, decodeExactly, encode, readOrNull, sha256, splitFrontmatter, writeTree } from "../files.ts";
 import { writeAbout } from "./about.ts";
 import { fitForCodex } from "./fit.ts";
@@ -34,7 +34,12 @@ export async function planCodex(setup: Setup, realHome: string, written: Written
   const unread = [...(setup.unread ?? [])];
   const theirs = await skillsInCodex(realHome);
   let block: string | undefined;
-  if (facts) {
+  const keep = () => void unread.push(...ABOUT.map((name) => `skills/${name}/`));
+  const projects = await readProjects(realHome);
+  if (facts && projects.isUnread && Object.keys(written).some((path) => ABOUT.some((name) => path.startsWith(`${SKILLS}/${name}/`)))) {
+    keep();
+    leftOut.push({ item: "what Codex knows about you", reason: "~/.claude.json couldn't be read, and it holds the folders of your projects. So this stays as it is in Codex." });
+  } else if (facts) {
     // A skill of the user's own with this name, on either side, keeps it.
     const isFree = async (name: string) =>
       !files.has(`${SKILLS}/${name}/SKILL.md`) &&
@@ -43,12 +48,12 @@ export async function planCodex(setup: Setup, realHome: string, written: Written
     for (const wish of [...ABOUT].reverse()) if (await isFree(wish)) name = wish;
     const canBlock = await canWriteBlock(realHome);
     const canSkill = !(await leadsToClaude(realHome, SKILLS));
-    const about = writeAbout(facts, canSkill ? name : null, canBlock, await foldersByName(realHome));
+    const about = writeAbout(facts, canSkill ? name : null, canBlock, placesByName(projects));
     if (canBlock) block = about.block;
     else if (about.files.size > 0) leftOut.push({ item: `~/${AGENTS}`, reason: `Nothing about you could be added here, so all of it is in the ${name} skill. Codex may not open that by itself.` });
     if (about.missing > 0) leftOut.push({ item: `${about.missing} ${about.missing === 1 ? "fact" : "facts"} about you`, reason: "The skill for them can't be written, because Codex's skills folder is a link to Claude Code's." });
     for (const [path, entry] of about.files) files.set(`${SKILLS}/${name}/${path}`, entry);
-  } else unread.push(...ABOUT.map((name) => `skills/${name}/`));
+  } else keep();
   const changes = [
     ...(await planInstructions(realHome, instructions, block, unread, leftOut)),
     ...(await planServers(realHome, servers, unread, leftOut)),

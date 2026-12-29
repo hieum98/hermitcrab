@@ -3,7 +3,7 @@ import type { Memory } from "../connectors/claude-code/memory.ts";
 import { matchFacts, say, tidy } from "../core/match.ts";
 import { isUnread, mergeSetup, sameEntry, type Files, type Merged } from "../core/merge.ts";
 import { isServer, joinServers, splitServers } from "../core/servers.ts";
-import type { Contents, Fact, Found, KeyRef, Setup } from "../core/types.ts";
+import type { Contents, Fact, Found, KeyRef, Setup, Source } from "../core/types.ts";
 import { combineText } from "../machine/combine.ts";
 import type { Agreed, Line } from "../machine/state.ts";
 import type { Choice } from "./run.ts";
@@ -63,6 +63,19 @@ const print = (fact: Pick<Fact, "text" | "under">) => createHash("sha256").updat
 const fileOf = (ref: string) => ref.replace(/#[^#]*$/, "");
 const NEWER = " (your store has a newer version)";
 const LATER: Choice = { key: "s", label: "ask me next time" };
+
+const isSame = (a: string[], b: string[]) => new Set([...a, ...b]).size === new Set(a).size && new Set(a).size === new Set(b).size;
+
+/** The places of a fact, once its lines stand at `now` and no longer where they stood `before`. The first place gives a fact its order. */
+function standAt(sources: Source[], now: Source[], before: string[] = []): Source[] {
+  const [first] = now;
+  if (!first) return sources;
+  const isHere = ({ ai, ref }: Source) => ai === first.ai && now.some((source) => source.ref === ref);
+  const isLeft = (source: Source) => source.ai === first.ai && !isHere(source) && (before.includes(source.ref) || now.some(({ ref }) => fileOf(ref) === fileOf(source.ref)));
+  const at = sources.findIndex(isLeft);
+  const rest = sources.filter((source) => !isLeft(source));
+  return rest.some(isHere) ? rest : rest.toSpliced(at < 0 ? rest.length : at, 0, first);
+}
 
 /** Compares what was just collected with the store and with what this computer last agreed on. Changes nothing. */
 export async function compare(here: Setup, memory: Memory, store: Contents, last: Agreed | null, today: string): Promise<Comparison> {
@@ -204,6 +217,15 @@ function compareFacts(memory: Memory, store: Contents, last: Agreed | null, toda
     matched = compareNew();
   }
 
+  // A line that moved takes its fact along, so that the facts of a file keep the file's order.
+  const before = Map.groupBy(old, (line) => line.fact);
+  for (const [id, lines] of Map.groupBy(known, ([, line]) => line.fact)) {
+    const fact = id === null ? undefined : next.get(id);
+    const now = lines.map(([item]) => item.source);
+    if (fact?.status !== "active" || isSame(before.get(id)?.map((line) => line.ref) ?? [], now.map(({ ref }) => ref))) continue;
+    next.set(fact.id, { ...fact, sources: standAt(fact.sources, now, before.get(id)?.map((line) => line.ref)) });
+  }
+
   /** What became of a text that was looked at in this run. */
   const decided = new Map<string, Pick<Line, "fact" | "instead">>();
   /** Lines that are gone but not settled yet, so the next run still knows them. */
@@ -216,9 +238,7 @@ function compareFacts(memory: Memory, store: Contents, last: Agreed | null, toda
 
   const link = (id: string, item: Found) => {
     const { sources, ...fact } = saved(id);
-    const isKnown = sources.some((s) => s.ai === item.source.ai && s.ref === item.source.ref);
-    const others = sources.filter((s) => s.ai !== item.source.ai || fileOf(s.ref) !== fileOf(item.source.ref));
-    next.set(id, { ...fact, sources: isKnown ? sources : [...others, item.source] });
+    next.set(id, { ...fact, sources: standAt(sources, [item.source]) });
     decided.set(keyOf(item), { fact: id });
   };
   const add = (item: Found, scope = item.scope, own?: string): string => {

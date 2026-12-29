@@ -1,3 +1,7 @@
 # from: spec.md@52d7cdf7 core.md@747746e4 brief.md@0d64d4d7
+8ba740e264a2de7e6b39d20fd0dbb8caa22a727ea72d048cff15402adb15f254  test/real-setup/links.test.ts
 89d50fc68874141fc767f35a82acb7f71ed729120b205570b0e6e0376f576c61  test/real-setup/memory.test.ts
+4fa2310be9851baed7f99d9da2a0488e276b4217bb49608e7dc7dbd808990157  test/real-setup/patched.ts
+3ff21126bca6700734a6b8ee6304fd347d25f9d0483fb15ced910dba74e6ed6f  test/real-setup/report.test.ts
+4c7e44073a5e6fb99e2c0087c66524decd974dfa54a0adaaec4a0caa1b0516b8  test/real-setup/review-1.test.ts
 fe020f02f600819a6bb44e9e4ee1ae7e851dbcdab019cf1e65493f87076be3a5  test/real-setup/setup.ts
