@@ -24,3 +24,4 @@
 
 ## After the review
 - [x] V15. Hieu's answers in the spec, two small flaws in what the commands say, README, LICENSE, a fresh clone.
+- [x] V16. Test merge of all four features: one suite that follows `src/`.

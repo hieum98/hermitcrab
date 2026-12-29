@@ -3,7 +3,7 @@
 **Status.** Both parts are built, and all 35 requirements have passing tests. The run ended because no work is left. It's committed on Claude's computer. Nothing was published, and nothing ran on your setup.
 
 ## Question, answered on 2026-12-22
-**Commit?** Yes. Six commits on this computer only. The self-check's third milestone shares one with the chat sync's first, since no snapshot was taken in between. Next: you try it on your setup, and then we go through the test merge together.
+**Commit?** Yes. Six commits on this computer only. The self-check's third milestone shares one with the chat sync's first, since no snapshot was taken in between. Next: you try it on your setup. The test merge is done, see `../real-setup/review.md`.
 
 ## What you do, and what runs by itself
 - **By itself:** finding the export, reading it, comparing, writing to Codex, checking there, opening Claude with the message filled in, and the report.

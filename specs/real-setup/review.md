@@ -39,10 +39,10 @@
 | `review-2`, four exit codes and `/tmp` | R7, R12 | a made-up Codex can't say what it loaded; `/tmp` itself counts as a repository here | fits, judged from the log |
 | `review-2`, a link the user made | R10 | failed now and then; waits 20 ms | the reviewer's own proposal |
 
-**Expected to fail, because of R3:** `claude-code-to-codex/memory` `test_r23_type_feedback`, and three cases of `claude-code-to-codex/review-3` `test_r23_a_colon_in_the_description_keeps_the_type`. All four expect feedback to count everywhere. Reviewer: justified.
+Four older tests still expected feedback to count everywhere, which R3 changed. They check today's rule since the test merge.
 
 ## Evidence
-- **793 tests pass** and 4 fail as expected, with 98.2% of lines covered. Requirement by requirement: `coverage.md`.
+- **797 tests pass**, with 98.1% of lines covered. Requirement by requirement: `coverage.md`.
 - **Your setup, dry run:** nothing changed, and none of the five problems.
 - **A copy of it, full cycle:** the real Codex loaded 1 rule, 5 skills, 2 servers, 102 facts and every line of two projects' `CLAUDE.md`. 339 lines of memory arrived word for word. A second port changed nothing, undo left nothing, and no made-up key showed up anywhere. The copy is deleted.
 - **Links on the shared disk**, where your projects are: made, looked at after a minute, undone.
@@ -63,6 +63,67 @@ Node 24.24.0 was added with nvm (your default is still 20). The Codex program un
 - Blueprint, "From `~/.claude.json`, copy **only** `mcpServers`" and the table row "`~/.claude.json`, `mcpServers` only": add the folder names under `projects`.
 - Design, below the table row "`CLAUDE.md`, `.claude/rules/` -> `~/.codex/AGENTS.md`": add a row "a project's `CLAUDE.md` -> a link `AGENTS.md` beside it".
 
+## Test merge
+Hieu, 2026-12-28: "ok, test merge now and move to main so i will public". All four features were waiting for theirs, and there was no main suite yet. So all four went into one, whose folders follow `src/`.
+
+- **Nothing is dropped.** A script moved whole files and split the mixed ones block by block. Before and after: the same 168 blocks and helpers, word for word, with the same 1,587 assertions.
+- **Rewritten:** four tests that expected feedback from a project to count everywhere: `test_r23_type_feedback` in `claude-code/memory`, and three cases of `test_r23_a_colon_in_the_description_keeps_the_type` in `claude-code/memory-more`. They now expect the project's scope (R3).
+- **Titles** begin with the feature's name, since each spec counts its requirements from R1.
+- **Helpers** stand in `test/helpers/`. Two have a new name: `projects` (was `setup`) and `failing-link` (was `failing`).
+- **Checks:** every requirement that had a test still has it, since no block is gone. Tests: 797 before (793 passed, 4 failed as expected), 797 after, and all pass. Lines covered: 98.1%, the same 3,694 lines as in the last run before.
+- The four `tests.lock` files are gone, since their folders are. There were no terms for a stale-term test.
+
+| Was in `test/` | How | Is in `test/` |
+|---|---|---|
+| `chat-sync/claude-app` | split | `claude-app/message`, `chatgpt/whole-chats` |
+| `chat-sync/costs` | moved | `chatgpt/costs` |
+| `chat-sync/import` | moved | `chatgpt/import` |
+| `chat-sync/reviewed` | split | `chatgpt/import-more`, `claude-app/arrived`, `chatgpt/whole-chats`, `claude-app/desktop` |
+| `claude-code-to-codex/about` | moved | `codex/about` |
+| `claude-code-to-codex/answers` | split | `guard/secretlint`, `claude-code/whole-files` |
+| `claude-code-to-codex/apply` | moved | `apply/apply` |
+| `claude-code-to-codex/chatgpt-foxpack` | moved | `chatgpt/foxpack` |
+| `claude-code-to-codex/chatgpt` | moved | `chatgpt/export` |
+| `claude-code-to-codex/cli-codes` | moved | `cli/exit-codes` |
+| `claude-code-to-codex/cli-cut-off-more` | moved | `cli/cut-off-more` |
+| `claude-code-to-codex/cli-cut-off` | moved | `cli/cut-off` |
+| `claude-code-to-codex/cli-keys` | moved | `cli/keys` |
+| `claude-code-to-codex/cli-more` | moved | `cli/push-more` |
+| `claude-code-to-codex/cli-packed` | moved | `package/packed` |
+| `claude-code-to-codex/cli-pull` | moved | `cli/pull` |
+| `claude-code-to-codex/cli-push` | moved | `cli/push` |
+| `claude-code-to-codex/codex-plan` | moved | `codex/plan` |
+| `claude-code-to-codex/collect` | moved | `claude-code/collect` |
+| `claude-code-to-codex/guard` | moved | `guard/keys` |
+| `claude-code-to-codex/imports` | moved | `claude-code/imports` |
+| `claude-code-to-codex/isolation` | moved | `bridge/isolation` |
+| `claude-code-to-codex/keys` | moved | `claude-code/server-keys` |
+| `claude-code-to-codex/losses` | moved | `codex/losses` |
+| `claude-code-to-codex/machine` | moved | `machine/machine` |
+| `claude-code-to-codex/match` | moved | `core/match` |
+| `claude-code-to-codex/memory` | moved | `claude-code/memory` |
+| `claude-code-to-codex/merge` | moved | `core/merge` |
+| `claude-code-to-codex/package` | moved | `package/package` |
+| `claude-code-to-codex/real-codex` | moved | `codex/real-codex` |
+| `claude-code-to-codex/repeat` | moved | `codex/repeat` |
+| `claude-code-to-codex/review-1` | split | `claude-code/server-keys-more`, `codex/plan-more`, `chatgpt/not-plain-text` |
+| `claude-code-to-codex/review-2` | split | `stores/two-computers`, `apply/apply-more`, `core/match-more`, `codex/unread`, `machine/lock`, `guard/key-shapes` |
+| `claude-code-to-codex/review-3` | split | `claude-code/own-output`, `codex/about-more`, `claude-code/memory-more`, `stores/one-fact-two-computers` |
+| `claude-code-to-codex/review-4` | split | `guard/key-shapes-more`, `cli/memory-answers`, `cli/servers`, `cli/screen`, `cli/cut-off-recovery`, `cli/port-more` |
+| `claude-code-to-codex/review-5` | split | `cli/servers`, `cli/memory-lines`, `cli/odd-input` |
+| `claude-code-to-codex/servers` | moved | `codex/servers` |
+| `claude-code-to-codex/store` | moved | `stores/store` |
+| `real-setup/links` | moved | `codex/links` |
+| `real-setup/memory` | split | `codex/fits-memory`, `codex/model-names`, `codex/about-projects` |
+| `real-setup/polish` | split | `claude-code/plugins`, `cli/messages` |
+| `real-setup/report` | moved | `claude-code/plugins` |
+| `real-setup/review-1` | split | `codex/about-projects-more`, `codex/model-names`, `claude-code/memory-types` |
+| `real-setup/review-2` | moved | `codex/links-more` |
+| `real-setup/review-3` | split | `claude-code/memory-bullets`, `claude-code/projects`, `claude-code/plugins-more`, `codex/links-edges`, `codex/model-names` |
+| `self-check/arrived` | moved | `codex/arrived` |
+| `self-check/fits` | moved | `codex/fits` |
+| `self-check/one-list` | moved | `cli/one-list` |
+| `self-check/reviewed` | split | `cli/terminal`, `cli/fix-answers`, `claude-code/own-files`, `codex/arrived-more`, `codex/fits-more` |
+
 ## Next
-1. The test merge: the feature's tests move into the main suite, and Hieu and the agent go through the plan together.
-2. The first real port, which is Hieu's to run.
+The first real port, which is Hieu's to run.

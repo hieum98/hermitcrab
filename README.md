@@ -102,7 +102,7 @@ npm test
 
 The tests use made-up files only and never touch your own setup. A full run takes about three minutes on four cores.
 
-Each feature has a folder in `specs/` with its requirements, plan and log. `src/core` has no dependency besides `zod` and never touches a file.
+The folders in `test/` follow those in `src/`. Each feature has a folder in `specs/` with its requirements, plan and log. `src/core` has no dependency besides `zod` and never touches a file.
 
 ## License
 

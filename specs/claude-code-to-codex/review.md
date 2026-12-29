@@ -43,4 +43,4 @@ macOS, Windows and the CI file; a signed-in Codex, or one starting a server; whe
 - `src/apply/apply.ts`: backups of Codex's files are never deleted. They hold whatever those files held, keys included.
 
 ## Next
-You try it on a real setup, starting with `--dry-run`. Then the test merge, which we go through together.
+You try it on a real setup, starting with `--dry-run`. The test merge is done, see `../real-setup/review.md`.

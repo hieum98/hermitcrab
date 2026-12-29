@@ -92,3 +92,6 @@ Hieu: "YEs, as your recs, polish all and commit into main then I will public".
 - "No `.git` above a project" was tested after all, on a fresh clone with its temporary folder in `/dev/shm`.
 - `package.json` keeps `"private": true` and version 0.0.0. That blocks only `npm publish`, which the blueprint plans for version 0.1.0.
 - The test merge waits for Hieu, since the rules ask for going through it together.
+
+## Test merge, 2026-12-28
+Hieu: "ok, test merge now and move to main so i will public". Taken as the go-ahead for the merge and for the commit on `main`, without going through it item by item first. That's why nothing is dropped, and why every move stands in review.md, "Test merge". The names of test files in this log are the ones from before.
