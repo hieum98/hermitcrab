@@ -9,7 +9,7 @@
 - [ ] V5. Coverage, fresh review and its fixes.
 
 ## Milestone 2: each project's instructions reach Codex
-- [ ] V6. Tests for R7 to R13, seen failing, locked.
+- [x] V6. Tests for R7 to R13, seen failing, locked. 55972ce
 - [ ] V7. Links in a plan: made, undone, cut off. (R7, R9, R10)
 - [ ] V8. Which projects, what's reported, what was turned down. (R8, R11 to R13)
 - [ ] V9. Coverage, fresh review and its fixes.

@@ -1,5 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, sep } from "node:path";
+import { shownPath } from "../../core/paths.ts";
 import { holdsKnownKey } from "../../guard/keys.ts";
 import { decode, readOrNull } from "../files.ts";
 
@@ -46,12 +47,6 @@ export async function projectFolders(home: string): Promise<Folder[]> {
   return found;
 }
 
-/** A path as the user would write it. */
-export function shown(path: string, homes: string[]): string {
-  const inside = homes.map((home) => relative(home, path)).find((rest) => rest && !rest.startsWith("..") && !isAbsolute(rest));
-  return inside === undefined ? path : `~/${inside.split(sep).join("/")}`;
-}
-
 /** The folder behind each project's name. A name that two folders share is left out. */
 export async function foldersByName(home: string): Promise<Map<string, string>> {
   const homes = await homesOf(home);
@@ -60,5 +55,5 @@ export async function foldersByName(home: string): Promise<Map<string, string>> 
     const name = nameOf(slugOf(folder.path), homes);
     byName.set(name, [...(byName.get(name) ?? []), folder]);
   }
-  return new Map([...byName].filter(([, same]) => new Set(same.map((folder) => folder.real)).size === 1).map(([name, [first]]) => [name, shown((first as Folder).path, homes)]));
+  return new Map([...byName].filter(([, same]) => new Set(same.map((folder) => folder.real)).size === 1).map(([name, [first]]) => [name, shownPath((first as Folder).path, ...homes)]));
 }

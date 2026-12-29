@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { Argument, Command, CommanderError, Option } from "commander";
 import { lastRun, putBackCutOff, undoLast, wasCutOff } from "../apply/apply.ts";
 import { desktop } from "../bridge/desktop.ts";
+import { shownPath } from "../core/paths.ts";
 import { UserError, type Contents } from "../core/types.ts";
 import { machineFolder, withLock } from "../machine/folder.ts";
 import { localStore } from "../stores/local.ts";
@@ -198,13 +199,13 @@ async function look(job: Job, fn: (job: Job) => Promise<number>): Promise<number
   return cut && code === DONE ? NEEDS_USER : code;
 }
 
-const names = (files: string[]) => files.map((path) => `~/${oneLine(path)}`).join(", ");
+const names = (files: string[], home: string) => files.map((path) => oneLine(shownPath(path, home))).join(", ");
 
 async function finishCutOff(job: Job): Promise<boolean> {
   if (!(await wasCutOff(job))) return false;
   const { restored, skipped } = await putBackCutOff(job);
-  job.terminal.say(`An earlier run was cut off. Hermitcrab put back what it had written so far${restored.length > 0 ? `: ${names(restored)}` : ""}.`);
-  if (skipped.length > 0) job.terminal.say(`These changed since, so they were left as they are now. They may still hold what that run wrote: ${names(skipped)}.`);
+  job.terminal.say(`An earlier run was cut off. Hermitcrab put back what it had written so far${restored.length > 0 ? `: ${names(restored, job.home)}` : ""}.`);
+  if (skipped.length > 0) job.terminal.say(`These changed since, so they were left as they are now. They may still hold what that run wrote: ${names(skipped, job.home)}.`);
   return true;
 }
 
@@ -223,7 +224,7 @@ async function undo(job: Job): Promise<number> {
     terminal.say("There's nothing to undo.");
     return DONE;
   }
-  terminal.say([`The last pull was on ${last.time.slice(0, 10)}.`, "Undoing it would:", ...last.files.map(({ path, isNew }) => `  ${isNew ? "delete  " : "put back"}  ~/${oneLine(path)}`)].join("\n"));
+  terminal.say([`The last pull was on ${last.time.slice(0, 10)}.`, "Undoing it would:", ...last.files.map(({ path, isNew }) => `  ${isNew ? "delete  " : "put back"}  ${oneLine(shownPath(path, job.home))}`)].join("\n"));
   if (dry) return NEEDS_USER;
   if (!job.yes && (await askOr(terminal, "Nothing was put back.", `Put back everything as it was before (${count(last.files.length, "file")})?`, [{ key: "y", label: "yes" }, { key: "n", label: "no" }])) !== "y") {
     terminal.say("Nothing was changed.");
@@ -231,6 +232,6 @@ async function undo(job: Job): Promise<number> {
   }
   const { restored, skipped } = (await undoLast(job)) ?? { restored: [], skipped: [] };
   terminal.say(`Done: ${count(restored.length, "file")} as before. Your store stays as it is.`);
-  if (skipped.length > 0) terminal.say(["These changed since then, so they were left alone:", ...skipped.map((path) => `  ~/${oneLine(path)}`)].join("\n"));
+  if (skipped.length > 0) terminal.say(["These changed since then, so they were left alone:", ...skipped.map((path) => `  ${oneLine(shownPath(path, job.home))}`)].join("\n"));
   return DONE;
 }

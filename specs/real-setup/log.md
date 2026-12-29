@@ -7,3 +7,10 @@
 - Locked test changed: `memory`, `test_r3_feedback_stays_with_its_project...` expected the folder's path as a heading, but never made that folder. R5 says such a project keeps its plain name. The test now makes the folder.
 - Marked as expected to fail, because R3 changes what they check: `claude-code-to-codex/memory` `test_r23_type_feedback` (taken out of its table for that) and `claude-code-to-codex/review-3` `test_r23_a_colon_in_the_description_keeps_the_type_*` (3). Their lock was renewed. For the test merge.
 - The suite runs from a copy in the login node's `/tmp`, since starting programs from the shared disk is slow. Same tests, one run with 16 workers.
+
+## Milestone 2
+- Locked test changed: the helper `go` in `links` gave `--no-ai` to `push`, which doesn't have that option, so `test_r7_pull_offers_it_too...` never pushed.
+- The arrival check doesn't start Codex in a project, since that could run what a project's own settings say. It checks that the link leads to a file, and says "Written, but Codex doesn't show whether it loaded". A test does start the real Codex in a made-up project.
+- A disk that can't hold links is remembered like a "no", so it isn't tried at every run. `check --again` brings it back.
+- Codex's limit for a project's file, measured with 0.179.0: 32,768 bytes, and the rest is dropped without a word.
+- The files that a project's `CLAUDE.md` pulls in are named in the report, not copied: the link leads to the user's own file, which nobody changes.
