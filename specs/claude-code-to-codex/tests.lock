@@ -1,4 +1,4 @@
-# from: spec.md@5b467671 core.md@e66a76f8 brief.md@a3397d45
+# from: spec.md@44b1ae90 core.md@e66a76f8 brief.md@a3397d45
 8d4da57f2a0acc81397bca13b269cb7430c90934bdc7bfda7049fe4106fa86cc  test/claude-code-to-codex/about.test.ts
 0dd2deb11931e512a88c4a5bf1c21167e128c0727fedd749db65f6ca5d90730c  test/claude-code-to-codex/answers.test.ts
 5b547faa4fa7b6a30898fa2065e0382d46033f14124d0e32d325cb4c17c7d296  test/claude-code-to-codex/apply.test.ts

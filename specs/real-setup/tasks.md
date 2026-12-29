@@ -15,7 +15,7 @@
 - [ ] V9. Coverage, fresh review and its fixes.
 
 ## Milestone 3: a truthful report, newer packages, the real try
-- [ ] V10. Tests for R14 and R15, seen failing, locked.
+- [x] V10. Tests for R14 and R15, seen failing, locked. 2cd4c6d
 - [ ] V11. Plugins and account skills in the report, processor time. (R14, R15)
 - [ ] V12. Packages, one at a time. (R16)
 - [ ] V13. Dry run on the real setup, full cycle on a copy. (R17, R18)
