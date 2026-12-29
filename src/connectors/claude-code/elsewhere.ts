@@ -31,8 +31,8 @@ const list = (what: string, names: string[]) => {
 async function plugins(home: string, settings: Shape): Promise<LeftOut[]> {
   const installed = record((await json(join(home, ".claude/plugins/installed_plugins.json"))).plugins);
   const out: LeftOut[] = [];
-  // On is true, or a list of the versions that may be used.
-  for (const id of Object.keys(record(settings.enabledPlugins)).filter((name) => record(settings.enabledPlugins)[name]).sort()) {
+  // A plugin is named like name@shop. On is true, or a list of the versions that may be used.
+  for (const [id] of Object.entries(record(settings.enabledPlugins)).filter(([name, on]) => name.includes("@") && on).sort(([a], [b]) => (a < b ? -1 : 1))) {
     const held: Record<"skills" | "commands" | "subagents" | "servers", string[]> = { skills: [], commands: [], subagents: [], servers: [] };
     for (const { installPath } of (Array.isArray(installed[id]) ? installed[id] : []).map(record)) {
       if (typeof installPath !== "string") continue;
