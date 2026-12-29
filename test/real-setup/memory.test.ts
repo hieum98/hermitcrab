@@ -89,7 +89,7 @@ describe("R3 and R4: where memory counts", () => {
 
   it("test_r3_feedback_stays_with_its_project_and_facts_about_the_user_count_everywhere", async () => {
     const dir = await withProjects({ app: { "a.md": typed("feedback", "- Run at most 10 helpers.\n"), "b.md": typed("user", "- Works on compilers.\n"), "c.md": typed("project", "- Ships in May.\n") } });
-    await fill(dir, { [`.claude/projects/${slug(dir)}/memory/h.md`]: typed("feedback", "- Never push without asking.\n") });
+    await fill(dir, { "app/x": "", [`.claude/projects/${slug(dir)}/memory/h.md`]: typed("feedback", "- Never push without asking.\n") });
     expect(await scopes(dir)).toEqual({ "Run at most 10 helpers.": "project:app", "Works on compilers.": "all", "Ships in May.": "project:app", "Never push without asking.": "all" });
     await port(dir);
     expect(await block(dir)).toContain("Never push without asking.");

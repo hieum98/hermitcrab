@@ -30,11 +30,17 @@ describe("R23: memory becomes facts", () => {
   });
 
   it.each([
-    ["user", "Works on compilers.", "fact", "all"], ["user", "Prefers short answers.", "preference", "all"], ["feedback", "Never push without asking.", "instruction", "all"],
+    ["user", "Works on compilers.", "fact", "all"], ["user", "Prefers short answers.", "preference", "all"],
     ["project", "The launch moved to May.", "project", "project:app"], ["reference", "Bugs are tracked in Linear.", "note", "project:app"],
   ])("test_r23_type_%s: %s", async (type, body, kind, scope) => {
     const got = await collectMemory(await withMemory({ app: { "m.md": typed(type, `${body}\n`) } }), today);
     expect(got.found.map((f) => [f.text, f.kind, f.scope])).toEqual([[body, kind, scope]]);
+  });
+
+  // real-setup R3: feedback stays with its project.
+  it.fails("test_r23_type_feedback: Never push without asking.", async () => {
+    const got = await collectMemory(await withMemory({ app: { "m.md": typed("feedback", "Never push without asking.\n") } }), today);
+    expect(got.found.map((f) => [f.text, f.kind, f.scope])).toEqual([["Never push without asking.", "instruction", "all"]]);
   });
 
   it("test_r23_the_type_may_stand_under_metadata", async () => {

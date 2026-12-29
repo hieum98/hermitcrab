@@ -4,6 +4,8 @@ import { ABOUT_MARK, encode, joinFrontmatter } from "../files.ts";
 /** The most bytes the block in AGENTS.md may take, its two mark lines included. */
 export const BLOCK_LIMIT = 4096;
 const MARKS = 100;
+/** The most bytes the folders of projects may take in it. */
+const FOLDERS = 1000;
 
 /** Line ends count double, because the user's file may use Windows ones. */
 const size = (text: string) => new TextEncoder().encode(text).length + (text.match(/\n/g)?.length ?? 0);
@@ -18,6 +20,27 @@ const newestFirst = (a: Fact, b: Fact) => {
   return x === y ? (a.id < b.id ? -1 : 1) : x < y ? -1 : 1;
 };
 
+/** The memory file a fact stood in. Other notes name it, like [[this]]. */
+const fileOf = (fact: Fact) => /^projects\/[^/]+\/memory\/(.+)\.md#[^#]*$/i.exec(fact.sources[0]?.ref ?? "")?.[1]?.replace(/\s+/g, " ") ?? "";
+
+/** One project's facts, file by file, each in the file's own order: a reason stays with its rule. */
+function byFile(facts: Fact[]): string {
+  const files = [...new Set(facts.map(fileOf))].sort();
+  return files.map((file) => {
+    const mine = facts.filter((fact) => fileOf(fact) === file);
+    return file ? `### ${file}\n\n${mine.sort((a, b) => (place(a) < place(b) ? -1 : 1)).map(bullet).join("")}` : mine.map(bullet).join("");
+  }).join("\n");
+}
+
+/** Tells Codex where to open the skill first. Folders that don't fit are counted. */
+function whereToOpen(folders: string[], skillName: string): string {
+  if (folders.length === 0) return "";
+  const line = (n: number) => `\nBefore you work in one of these folders, open the \`${skillName}\` skill first, since it holds what the user wants there: ${folders.slice(0, n).map((folder) => `\`${folder}\``).join(", ")}${n < folders.length ? `, and ${folders.length - n} more` : ""}.\n`;
+  let n = folders.length;
+  while (n > 0 && size(line(n)) > FOLDERS) n--;
+  return n > 0 ? line(n) : "";
+}
+
 const FILES: { name: string; title: string; says: string; kinds: Fact["kind"][] }[] = [
   { name: "preferences.md", title: "How the user wants things done", says: "more on how the user wants things done", kinds: ["instruction", "preference"] },
   { name: "facts.md", title: "The user", says: "who the user is and what they do", kinds: ["fact", "note"] },
@@ -29,19 +52,21 @@ const FILES: { name: string; title: string; says: string; kinds: Fact["kind"][] 
  * Writes what's known about the user: a short block that Codex always reads, and a skill with the rest.
  * Codex shows its model only a skill's name, so the block says what the skill holds and when to open it.
  * Without a name for the skill, or room for a block, the other one takes what it can. `missing` counts the rest.
+ * `folders` holds the folder behind a project's name, as far as it's known.
  */
-export function writeAbout(facts: Fact[], skillName: string | null, canBlock = true): { block: string; files: Map<string, SetupEntry>; missing: number } {
+export function writeAbout(facts: Fact[], skillName: string | null, canBlock = true, folders = new Map<string, string>()): { block: string; files: Map<string, SetupEntry>; missing: number } {
   const active = facts.filter((fact) => fact.status === "active").sort(newestFirst);
   const files = new Map<string, SetupEntry>();
   if (active.length === 0) return { block: "", files, missing: 0 };
 
   const everywhere = active.filter((fact) => fact.scope === "all");
   const inProjects = active.filter((fact) => fact.scope !== "all");
+  const names = [...new Set(inProjects.map((fact) => fact.scope.replace(/^project:/, "")))].sort();
   const rank = (fact: Fact) => RANK[fact.kind] ?? 9;
   const first = everywhere.filter((fact) => rank(fact) < 9).sort((a, b) => rank(a) - rank(b) || newestFirst(a, b));
 
   const title = "## About the user\n\n";
-  const pointer = `\nThe \`${skillName}\` skill holds more about the user, their projects and the people they work with. Open it when a request touches on any of those, or when knowing the user better would change your answer.\n`;
+  const pointer = `\nThe \`${skillName}\` skill holds more about the user, their projects and the people they work with. Open it when a request touches on any of those, or when knowing the user better would change your answer.\n${whereToOpen(names.flatMap((name) => folders.get(name) ?? []), skillName ?? "")}`;
   let room = !canBlock ? 0 : BLOCK_LIMIT - MARKS - size(title) - size(pointer);
   const inBlock: Fact[] = [];
   for (const fact of first) {
@@ -63,9 +88,8 @@ export function writeAbout(facts: Fact[], skillName: string | null, canBlock = t
     if (mine.length > 0) add(name, says, `# ${heading}\n\n${mine.sort((a, b) => rank(a) - rank(b) || newestFirst(a, b)).map(bullet).join("")}`);
   }
   if (inProjects.length > 0) {
-    const names = [...new Set(inProjects.map((fact) => fact.scope.replace(/^project:/, "")))].sort();
-    const parts = names.map((name) => `## ${name}\n\n${inProjects.filter((fact) => fact.scope === `project:${name}`).map(bullet).join("")}`);
-    add("projects.md", `one part per project: ${names.join(", ")}`, `# Projects\n\nEach part holds only for the project it names.\n\n${parts.join("\n")}`);
+    const parts = names.map((name) => `## ${folders.get(name) ?? name}\n\n${byFile(inProjects.filter((fact) => fact.scope === `project:${name}`))}`);
+    add("projects.md", `one part per project: ${names.map((name) => folders.get(name) ?? name).join(", ")}`, `# Projects\n\nEach part holds only for the project it names.\n\n${parts.join("\n")}`);
   }
   if (files.size > 0) {
     const main = joinFrontmatter(

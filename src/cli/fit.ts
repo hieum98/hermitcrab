@@ -27,12 +27,14 @@ function decisionFor(misfit: Misfit, answers: Answers, total: number, today: str
   // What the user chose before stays the suggestion, also when it was their own words.
   if (was?.to && !misfit.fixes.some((fix) => fix.to === was.to)) misfit.fixes = [{ label: `as before: "${was.to}"`, to: was.to }, ...misfit.fixes];
   const { fixes } = misfit;
+  // Memory is a record. In other words it could say something that never was.
+  const first = place.startsWith("fact:") ? "l" : fixes.length > 0 ? "1" : knowsModels ? "l" : "s";
   const known = was && (was.to === null ? "l" : fixes.findIndex((fix) => fix.to === was.to) + 1);
   const decision: Decision = {
     id: `fit ${keyOf(misfit)}`, group: GROUP, name: place.startsWith("fact:") ? "memory" : fileName(place), lines: [],
     question: "What should Codex get?",
     choices: [...fixes.map((fix, n) => ({ key: String(n + 1), label: fix.label.startsWith("\"") ? around(`"${line}`, fix.label, MOST)[1] : short(fix.label) })), ...(canWrite ? [{ key: "t", label: "my own words" }] : []), { key: "l", label: "leave it as it is" }, { key: "s", label: "ask me next time" }],
-    suggested: known ? String(known) : fixes.length > 0 ? "1" : knowsModels ? "l" : "s",
+    suggested: known ? String(known) : first,
     all: { question: `${GROUP}: take the suggested answers (${total})?`, choices: [{ key: "a", label: "take them" }, { key: "c", label: "choose one by one" }, { key: "s", label: "ask me next time" }] },
   };
   const to = fixFor(misfit, answerOf(answers, decision), today)?.to;

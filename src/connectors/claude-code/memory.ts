@@ -4,6 +4,7 @@ import type { Fact, Found, LeftOut, Source } from "../../core/types.ts";
 import { NOT_A_KEY } from "../../guard/keys.ts";
 import { noteWithKey } from "../../guard/scanner.ts";
 import { decodeExactly, readOrNull, readTree, splitFrontmatter } from "../files.ts";
+import { homesOf, isHome, nameOf } from "./projects.ts";
 
 const AI = "claude-code";
 /** A passage longer than this is kept whole, as one note. */
@@ -37,13 +38,10 @@ export async function collectMemory(realHome: string, today: string): Promise<Me
     return [];
   });
   if ((await readdir(join(realHome, ".claude/agent-memory")).catch(() => [])).length > 0) memory.leftOut.push({ item: "memory of your subagents", reason: "Codex's subagents have no memory of their own, so it isn't moved." });
-  const homeSlug = realHome.replace(/[^A-Za-z0-9]/g, "-");
+  const homes = await homesOf(realHome);
   for (const slug of projects.sort()) {
     const folder = join(root, slug, "memory");
-    // Claude Code names the folder after the project's path, with a dash for every other sign.
-    const inHome = slug === homeSlug || slug.startsWith(`${homeSlug}-`);
-    const name = (inHome ? slug.slice(homeSlug.length) : slug).replace(/^-+|-+$/g, "");
-    const project = inHome ? name || "home" : `/${name}`;
+    const project = nameOf(slug, homes);
     const kind = await folderKind(folder);
     if (kind === "none") continue;
     if (kind === "unreadable") {
@@ -66,7 +64,8 @@ export async function collectMemory(realHome: string, today: string): Promise<Me
       }
       const { data, body } = splitFrontmatter(text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n"));
       const type = String(data.type ?? (data.metadata as { type?: unknown } | undefined)?.type ?? "");
-      const about = type === "user" || type === "feedback";
+      // Feedback is about the work it was given in. What was said in the home folder isn't about one project.
+      const about = type === "user" || (type === "feedback" && isHome(slug, homes));
       for (const [n, { text: passage, under }] of passages(body, path === "MEMORY.md").entries()) {
         if (await noteWithKey(under ? `${under}: ${passage}` : passage)) {
           memory.held.add(slug);

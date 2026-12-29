@@ -82,6 +82,13 @@ export function findMisfits(contents: Pick<Contents, "setup" | "facts">, models:
   return [...found.values()];
 }
 
+/** Whether a part of a line stands in quotes or in code, where a name takes no backticks of its own. */
+function isQuoted(line: string, from: number, to: number): boolean {
+  const [before, after] = [line.slice(0, from), line.slice(to)];
+  const isInside = (sign: string) => before.split(sign).length % 2 === 0 && after.includes(sign);
+  return isInside("`") || isInside('"') || (/['\u2018\u201c]$/.test(before) && /^['\u2019\u201d]/.test(after));
+}
+
 /** Codex's models that come closest to one of Claude's. */
 function choices(name: string, models: Model[] | null): string[] {
   const { best, everyday, cheap } = pickModels(models ?? []);
@@ -127,7 +134,7 @@ function judge(line: string, models: Model[] | null, hasClaude: boolean, paths: 
       const model = list[n] ?? list[0];
       if (!model) return match;
       used.add(model);
-      return whole[at - 1] === "`" ? model : `\`${model}\``;
+      return isQuoted(whole, at, at + match.length) ? model : `\`${model}\``;
     });
     fixes.push({ label: `use ${[...used].join(" and ")}`, to });
   }
