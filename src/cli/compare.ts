@@ -236,9 +236,14 @@ function compareFacts(memory: Memory, store: Contents, last: Agreed | null, toda
   const saved = (id: string) => next.get(id) as Fact;
   const latest = (id: string): string => (took.has(id) ? latest(took.get(id) as string) : id);
 
+  const byFile = Map.groupBy(memory.found, (item) => fileOf(item.source.ref));
+  /** Whether a fact's line left this place. Only for the folder the line was now found in: another one can be another computer's. */
+  const hasLeft = (source: Source, id: string, { source: { ref }, ...item }: Found) =>
+    source.ref !== ref && project(source.ref) === project(ref) && memory.wasRead(source) && !memory.held.has(project(ref)) &&
+    !(byFile.get(fileOf(source.ref)) ?? []).some((other) => print(other) === print(item) || (known.get(other) ?? decided.get(keyOf(other)))?.fact === id);
   const link = (id: string, item: Found) => {
     const { sources, ...fact } = saved(id);
-    next.set(id, { ...fact, sources: standAt(sources, [item.source]) });
+    next.set(id, { ...fact, sources: standAt(sources, [item.source], sources.filter((source) => hasLeft(source, id, item)).map(({ ref }) => ref)) });
     decided.set(keyOf(item), { fact: id });
   };
   const add = (item: Found, scope = item.scope, own?: string): string => {

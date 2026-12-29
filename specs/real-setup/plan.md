@@ -16,12 +16,13 @@ No new packages. Built on the first three parts; their plans and invariants stil
 | Made and undone like every other change | `apply/apply.ts` | `applyPlan`, `putBack`, `Change.link` | M2 |
 | Turned down for good | `machine/refused.ts` | `readRefused`, `writeRefused` | M2 |
 | Links in the one list | `cli/move.ts` | `make` | M2 |
-| What plugins and the account bring | `connectors/claude-code/elsewhere.ts` | `listElsewhere(home, settings)` | M3 |
+| What plugins and the account bring | `connectors/claude-code/elsewhere.ts` | `listElsewhere(home, settings)`, `accountFolders(home)` | M3 |
 
 ## Shapes
 - `Change.link?: string`: the change is a link with this relative target. Then `path` is absolute, `before` is null and `after` holds the target's text. M2.
 - `applyPlan` returns `{ run, missed }`. `missed` holds each link that couldn't be made, with the error and whether it can pass. `run` is empty when nothing was written. M2.
 - `Item.made?: string` in a manifest: which link this run made (inode and time). Undo removes only that one. M2.
+- `Item.gone?: true` in a manifest: the user had deleted this link before the undo began, so it stays known. M3.
 - `undoLast` and `putBackCutOff` return `{ restored, skipped, stuck? }`; `stuck`: links in a folder that can't be reached or written. M2.
 - `planLinks` returns `{ changes, leftOut, limits }`; `limits` holds the notes that go with one link. M2.
 - A path in a plan, in `written.json` or in a manifest is relative to the home folder, or absolute for a project's link. M2.

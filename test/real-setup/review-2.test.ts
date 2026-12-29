@@ -76,6 +76,7 @@ describe("R10: undo when a project isn't as it was", () => {
     await rm(join(dir, "web/AGENTS.md"));
     await applyPlan(plan, places);
     await rm(join(dir, "web/AGENTS.md"));
+    await new Promise((done) => setTimeout(done, 20)); // a disk's clock has steps of a few milliseconds
     await symlink("CLAUDE.md", join(dir, "web/AGENTS.md"));
     expect(await undoLast(places)).toMatchObject({ restored: [join(dir, "app/AGENTS.md")], skipped: [join(dir, "web/AGENTS.md")] });
     expect(await links(dir, "app", "web")).toEqual([null, "CLAUDE.md"]);

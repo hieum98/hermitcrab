@@ -60,7 +60,7 @@ After a sync the user knows that everything arrived, and which lines don't fit C
 - C4. Codex reads by itself only on the user's plan. With an API key it says that it didn't, since that costs money.
 
 ## Out of scope
-Starting servers to see if they work; checking project folders, except whether their `AGENTS.md` link leads to a file (real-setup R8); changing Claude Code's files; fixing without asking.
+Starting servers to see if they work; checking project folders, except whether Codex gets what their `CLAUDE.md` says (real-setup R8 and R12); changing Claude Code's files; fixing without asking.
 
 ## Clarifications
 Hieu's change of 2026-12-22 (quoted above):

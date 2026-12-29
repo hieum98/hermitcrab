@@ -109,8 +109,9 @@ async function limitsOf(file: string, item: string, home: string, above: number)
   if (names === null) return [{ item, reason: "It can't be read, so Codex gets no instructions for that project." }];
   const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
   return [
-    ...(size > CUTS ? [{ item, reason: `It has ${kb(size)}. Codex reads only the first 32 KB of a project's instructions, so it doesn't get the end.` }] : []),
-    ...(size <= CUTS && size + above > CUTS ? [{ item, reason: `Together with the instructions in the folders above it, it has ${kb(size + above)}. Codex reads only the first 32 KB of all of them, so it doesn't get the end.` }] : []),
+    ...(above >= CUTS ? [{ item, reason: `The instructions in the folders above it already have ${kb(above)}. Codex reads only the first 32 KB of all of them, so it gets nothing of this file.` }] : []),
+    ...(above < CUTS && size > CUTS ? [{ item, reason: `It has ${kb(size)}. Codex reads only the first 32 KB of a project's instructions, so it doesn't get the end.` }] : []),
+    ...(above < CUTS && size <= CUTS && size + above > CUTS ? [{ item, reason: `Together with the instructions in the folders above it, it has ${kb(size + above)}. Codex reads only the first 32 KB of all of them, so it doesn't get the end.` }] : []),
     ...(names.length > 0 ? [{ item, reason: `It pulls in ${names.slice(0, 5).map((name) => `@${name}`).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""}. Codex sees only the name there, not the text.` }] : []),
   ];
 }

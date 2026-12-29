@@ -66,21 +66,21 @@ export async function collectMemory(realHome: string, today: string): Promise<Me
       const type = String(data.type ?? (data.metadata as { type?: unknown } | undefined)?.type ?? "");
       // Feedback is about the work it was given in. What was said in the home folder isn't about one project.
       const about = type === "user" || (type === "feedback" && isHome(slug, homes));
-      for (const [n, { text: passage, under }] of passages(body, path === "MEMORY.md").entries()) {
+      for (const [n, { text: passage, under, own }] of passages(body, path === "MEMORY.md").entries()) {
         if (await noteWithKey(under ? `${under}: ${passage}` : passage)) {
           memory.held.add(slug);
           memory.leftOut.push({ item: `memory of ${project}: ${path}, item ${n + 1}`, reason: `It looks like it holds a key, so it was held back. If it doesn't, add ${NOT_A_KEY} to that line.` });
           continue;
         }
-        memory.found.push({ text: passage, ...(under && { under }), kind: kindOf(type, passage), scope: about ? "all" : `project:${project}`, source: { ai: AI, ref: `${ref}#${n}`, date: today }, project });
+        memory.found.push({ text: passage, ...(under && { under }), kind: kindOf(type, passage, own), scope: about ? "all" : `project:${project}`, source: { ai: AI, ref: `${ref}#${n}`, date: today }, project });
       }
     }
   }
   return memory;
 }
 
-function kindOf(type: string, text: string): Fact["kind"] {
-  if (text.length > LONG) return "note";
+function kindOf(type: string, text: string, length = text.length): Fact["kind"] {
+  if (length > LONG) return "note";
   if (type === "feedback") return "instruction";
   if (type === "project") return "project";
   if (type === "user") return /^\W*(?:(?:i|the user|user)\s+)?(?:strongly\s+)?(?:prefers?|likes?|wants?)\b/i.test(text) ? "preference" : "fact";
@@ -100,11 +100,15 @@ async function folderKind(path: string): Promise<"folder" | "none" | "unreadable
 const BULLET = /^( *)(?:[-*+]|\d+[.)])\s+/;
 const HEADING = /^#{1,6}\s+(.*?)\s*#*\s*$/;
 const LABEL = /^\*\*[^*]{1,40}:?\*\*:?/;
+/** Like **Why:**. After a list, bold words without a colon can be a rule of their own. */
+const REASON = /^\*\*[^*]{1,40}(?::\*\*|\*\*:)/;
 const INDEX_LINE = /^\s*(?:[-*+]|\d+[.)])\s*\[[^\]]*\]\([^)]*\.md\)/i;
 
 interface Passage {
   text: string;
   under?: string;
+  /** How long a bullet is without the reasons below it. */
+  own?: number;
 }
 
 /**
@@ -121,11 +125,13 @@ export function passages(body: string, isIndex: boolean): Passage[] {
   let mode: "text" | "bullet" | "list" | "skip" = "text"; // "list": a lead-in line with its bullets
   let lead = 0; // how far the current bullet itself is set in
   let inner = 0; // how far the text inside it is
+  let bare: number | undefined; // the length of the bullet that the reasons below belong to
 
   const flush = () => {
     const text = lines.join("\n").trim();
-    if (text) out.push({ text, ...(under && { under }) });
+    if (text) out.push({ text, ...(under && { under }), ...(bare !== undefined && { own: bare }) });
     lines = [];
+    bare = undefined;
     mode = "text";
   };
   const append = (line: string) => {
@@ -171,11 +177,11 @@ export function passages(body: string, isIndex: boolean): Passage[] {
     } else if (mode === "skip" && !gap) {
       // The rest of a link line in the index.
     } else if (!gap) append(own);
-    else if (mode !== "skip" && lines.length > 0 && LABEL.test(line)) {
+    else if (mode !== "skip" && lines.length > 0 && (mode === "text" && bare === undefined ? LABEL : REASON).test(line)) {
+      if (mode !== "text") bare = lines.join("\n").trim().length;
       append(line);
       mode = "text"; // the next bullet is one of its own
-    }
-    else {
+    } else {
       flush();
       lines.push(line);
     }

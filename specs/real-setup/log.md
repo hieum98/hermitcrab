@@ -59,3 +59,21 @@ Fixed, each with a test in `review-2` that failed first:
 - Packages, one at a time, each with every test: tsdown 0.23.13, Codex 0.180.0, Secretlint 15.5.0 and rulesync 57.0.0 all pass as they are. Kept: tsdown 0.23.13 and Codex 0.180.0, which aren't part of the program, and Secretlint 15.1.0. Not kept: Secretlint 15.5.0 and rulesync 57.0.0, because both came out on the day of the run (13:00 and 17:42 UTC), and they read the whole setup before keys are taken out. Every rulesync after 53.1.0 is at most four days old. This differs from D4, so it's for the packet.
 - Secretlint 15.1.0 has the same 40 rules as 14.1.0 and flags the same one line in 893 ordinary files.
 - Codex 0.180.0 reads links as before, and the limit is still 32,768 bytes for all files from the folder with `.git` down. The Codex program under Node 20 was updated from 0.179.0 to 0.180.0 as planned.
+
+### Review of milestone 3
+No High findings. Fixed, each with a test in `review-3` that failed first:
+1. Medium. Two bold rules after a list became part of its last bullet. After a bullet only a label with a colon ("**Why:**") belongs to it now. A short rule with a long reason stays a rule, and isn't filed as a note.
+2. Medium. A plugin's `plugin.json` can point to other files and folders, its commands can stand in subfolders, and the list of installed plugins can have an older form. All of them are read now, as long as they stay inside the plugin. What can't be read is said.
+3. Medium. With a skill of the user's own named `synced`, the account's skills came along as its files. They stay behind and are listed now.
+4. Low. An undo that was cut off forgot that the user had deleted a link before it, so the link was offered again.
+5. Low. A line that left one file and came back in another kept its old place.
+6. Low. Long lines with many code spans or quotes took minutes. The line is now gone over once.
+7. Low. When the folders above a project already use up Codex's 32 KB, the report says that Codex gets nothing of the file.
+8. Low. In the report: hidden broken links in `skills/` are skipped silently, names that Secretlint takes for a key are left out, a stray file or a damaged manifest in `synced` hides nothing, a date as text counts.
+- The message after a cut-off run now also names links that "were only just made": if the computer dies between making a link and recording it, that link stays and is named.
+- Links on GPFS, where the projects are: made in a temporary folder there, looked at after a minute, undone. The mark (inode and change time to the nanosecond) stayed the same. Another node wasn't tried, since that needs a Slurm job.
+- Locked test changed, `review-2` `test_r10_a_link_the_user_made_stays`: it made a link again within one step of the disk's clock, and failed now and then. It waits 20 ms.
+Not changed:
+- A second computer with another home path doesn't put the facts in its own files' order. The first computer's order stays.
+- When a plugin is installed in several versions, the names of all of them are listed.
+- "No `.git` above a project" can't be tested here: somebody's empty `/tmp/.git` makes every folder in `/tmp` part of a repository.

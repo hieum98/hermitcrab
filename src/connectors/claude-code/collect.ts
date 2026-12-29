@@ -4,7 +4,7 @@ import { withTempHome } from "../../bridge/temp-home.ts";
 import { runRulesync } from "../../bridge/rulesync.ts";
 import type { Setup, SetupEntry, Written } from "../../core/types.ts";
 import { ABOUT_MARK, decode, decodeExactly, encode, firstWords, joinFrontmatter, readOrNull, readTree, sha256, splitFrontmatter, withoutOurs, writeTree } from "../files.ts";
-import { ACCOUNT, isFromAccount, listElsewhere } from "./elsewhere.ts";
+import { ACCOUNT, accountFolders, listElsewhere } from "./elsewhere.ts";
 import { inlineImports } from "./imports.ts";
 import { nameKeys } from "./mcp-keys.ts";
 
@@ -102,9 +102,11 @@ export async function collectClaudeCode(realHome: string, written: Written = {})
   const skills = await folders(join(claude, "skills"), (name) => missed(`skill ${name}`, `skills/${name}/`, "This link points to nothing."));
   if (!skills) missed("skills", "skills/", "The skills folder couldn't be read.");
   for (const name of skills ?? []) {
-    if (name.startsWith(".") || (name === ACCOUNT && (await isFromAccount(join(claude, "skills", name))))) continue;
+    const fromAccount = name === ACCOUNT ? await accountFolders(realHome) : { names: [], isOwn: true };
+    if (fromAccount.names.length > 0 && !fromAccount.isOwn) continue;
     const item = `skill ${name}`;
     const found = await readTree(join(claude, "skills", name), item, leftOut, () => unread.push(`skills/${name}/`));
+    for (const path of found.keys()) if (fromAccount.names.includes(path.split("/")[0] ?? "")) found.delete(path);
     const main = found.get("SKILL.md");
     if (main && decode(main.bytes).includes(ABOUT_MARK)) continue;
     if (main && ours.has(await realpath(join(claude, "skills", name, "SKILL.md")))) {
@@ -195,12 +197,13 @@ async function json(path: string, item: string, missed: (item: string, reason: s
   }
 }
 
-/** Folders directly inside a folder, links to folders included. Null when the folder itself can't be read. */
+/** Folders directly inside a folder, links to folders included, hidden ones not. Null when the folder itself can't be read. */
 async function folders(path: string, broken: (name: string) => void): Promise<string[] | null> {
   const names = await namesIn(path);
   if (!names) return null;
   const found: string[] = [];
   for (const name of names) {
+    if (name.startsWith(".")) continue;
     const info = await stat(join(path, name)).catch(() => null);
     if (info?.isDirectory()) found.push(name);
     else if (!info) broken(name);

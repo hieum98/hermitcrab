@@ -27,6 +27,8 @@ const Item = z.object({
   link: z.string().optional(),
   /** Which link this run made, so that one the user made later isn't taken for it. */
   made: z.string().optional(),
+  /** The user had deleted this link before the undo began. */
+  gone: z.literal(true).optional(),
 });
 type Item = z.infer<typeof Item>;
 
@@ -252,13 +254,14 @@ async function putBack(folder: string, manifest: Manifest, machine: string, stat
     if (item.written) written[item.path] = item.written;
     else delete written[item.path];
   };
+  if (manifest.state === "done") for (const item of manifest.items) if (item.link !== undefined && (await standing(item.real, true).catch(() => item)) === null) item.gone = true;
   if (state === "undone") await writeJson(join(folder, "manifest.json"), { ...manifest, state: "undoing" });
   for (const item of [...manifest.items].reverse()) {
     if (item.link !== undefined) {
       const came = await removeLink(item);
       if (came) got[came].push(item.path);
       // A link that the user deleted before the undo stays known, so it isn't offered again.
-      if (came === "restored" || (came === null && manifest.state !== "done")) forget(item);
+      if (came === "restored" || (came === null && !item.gone)) forget(item);
       continue;
     }
     await removeHalfWritten(item.real);

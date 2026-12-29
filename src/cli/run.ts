@@ -210,7 +210,7 @@ async function finishCutOff(job: Job): Promise<boolean> {
   if (!(await wasCutOff(job))) return false;
   const { restored, skipped, stuck = [] } = await putBackCutOff(job);
   job.terminal.say(`An earlier run was cut off. Hermitcrab put back what it had written so far${restored.length > 0 ? `: ${names(restored, job)}` : ""}.`);
-  if (skipped.length > 0) job.terminal.say(`These changed since, so they were left as they are now. They may still hold what that run wrote: ${names(skipped, job)}.`);
+  if (skipped.length > 0) job.terminal.say(`These changed since, or were only just made when it was cut off, so they were left as they are now. They may still hold what that run wrote: ${names(skipped, job)}.`);
   if (stuck.length > 0) job.terminal.say(`${STUCK} ${names(stuck, job)}.`);
   return true;
 }

@@ -17,6 +17,7 @@
 ## Milestone 3: a truthful report, newer packages, the real try
 - [x] V10. Tests for R14 and R15, seen failing, locked. 2cd4c6d
 - [x] V11. Plugins and account skills in the report, processor time. (R14, R15) 72528fb
-- [x] V12. Packages, one at a time. (R16) TREE
+- [x] V12. Packages, one at a time. (R16) d2bb1dc
+- [x] V12a. Fresh review of this milestone and its fixes. SNAP
 - [ ] V13. Dry run on the real setup, full cycle on a copy. (R17, R18)
-- [ ] V14. Coverage, fresh review and its fixes, the packet.
+- [ ] V14. Coverage and the packet.

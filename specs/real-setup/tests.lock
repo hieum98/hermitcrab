@@ -5,5 +5,6 @@
 4fa2310be9851baed7f99d9da2a0488e276b4217bb49608e7dc7dbd808990157  test/real-setup/patched.ts
 3ff21126bca6700734a6b8ee6304fd347d25f9d0483fb15ced910dba74e6ed6f  test/real-setup/report.test.ts
 7375dc9d735be54e900bcf6adc6f4811728b6d2d22a2b15b5a17d36ed5ec7861  test/real-setup/review-1.test.ts
-2d4af766de291f92863e1ec743aa1aeca53a2b0ab6772b6fc8874a8cee19c038  test/real-setup/review-2.test.ts
+d769564f31b5d052b78dd4d72e1b93f91ad038435a55a66ce7437af3907f3b53  test/real-setup/review-2.test.ts
+1fcfeca4201f4e6607d3c24b9af35619ee83fba27c6dbd269b2d7ce9f5dd5eb0  test/real-setup/review-3.test.ts
 fe020f02f600819a6bb44e9e4ee1ae7e851dbcdab019cf1e65493f87076be3a5  test/real-setup/setup.ts

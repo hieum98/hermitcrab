@@ -83,27 +83,37 @@ export function findMisfits(contents: Pick<Contents, "setup" | "facts">, models:
 }
 
 type Span = [from: number, to: number];
-/** The code spans of a line, with their backticks: as many at the end as at the start. */
-function codeSpans(line: string): Span[] {
-  const runs = [...line.matchAll(/`+/g)];
+/** Pairs each opening sign with the first closing one of its kind after it. Goes over a line once, however long it is. */
+function pairUp(opens: RegExpExecArray[], closes: RegExpExecArray[]): Span[] {
+  const waiting = Map.groupBy(closes.toReversed(), (sign) => sign[0]);
   const spans: Span[] = [];
-  for (let n = 0; n < runs.length; n++) {
-    const end = runs.findIndex((run, i) => i > n && run[0].length === runs[n]?.[0].length);
-    if (end < 0) continue;
-    spans.push([runs[n]?.index ?? 0, (runs[end]?.index ?? 0) + (runs[end]?.[0].length ?? 0)]);
-    n = end;
+  let end = 0;
+  for (const { index, 0: sign } of opens) {
+    if (index < end) continue;
+    const left = waiting.get(sign) ?? [];
+    while ((left.at(-1)?.index ?? Infinity) <= index) left.pop();
+    const close = left.at(-1);
+    if (!close) continue;
+    end = close.index + sign.length;
+    spans.push([index, end]);
   }
   return spans;
 }
+/** The code spans of a line, with their backticks: as many at the end as at the start. */
+function codeSpans(line: string): Span[] {
+  const runs = [...line.matchAll(/`+/g)];
+  return pairUp(runs, runs);
+}
 /** What stands between quotation marks. The sign for inches and the one in "it's" follow a letter or a number, so they open nothing. */
-const QUOTES = /(?<![\p{L}\p{N}])(["'])(?=\S).*?(?<=\S)\1(?![\p{L}\p{N}])|\u201c[^\u201c\u201d]*\u201d|\u2018[^\u2018]*?\u2019(?!\p{L})/gu;
+const quotes = (line: string): Span[] => [
+  ...pairUp([...line.matchAll(/(?<![\p{L}\p{N}])["'](?=\S)/gu)], [...line.matchAll(/(?<=\S)["'](?![\p{L}\p{N}])/gu)]),
+  ...[...line.matchAll(/\u201c[^\u201c\u201d]*\u201d|\u2018[^\u2018]*?\u2019(?!\p{L})/gu)].map((match): Span => [match.index, match.index + match[0].length]),
+];
 /** Whether a part of a line stands inside one of these, and isn't all of it. */
 const isInside = (spans: Span[], from: number, to: number) => spans.some(([a, b]) => a < to && from < b && !(from <= a && b <= to));
-/** Whether a name takes no backticks of its own here: in quotes or in code. */
-const isQuoted = (line: string, from: number, to: number) => isInside(codeSpans(line), from, to) || isInside([...line.matchAll(QUOTES)].map((match): Span => [match.index, match.index + match[0].length]), from, to);
 /** New words for a part of a line. Inside a code span its backticks stay, and the new words bring none. */
-const inPlace = (line: string, at: number, match: string, to: string) =>
-  isInside(codeSpans(line), at, at + match.length) ? `${/^`*/.exec(match)?.[0] ?? ""}${to.replaceAll("`", "")}${/`*$/.exec(match)?.[0] ?? ""}` : to;
+const inPlace = (code: Span[], at: number, match: string, to: string) =>
+  isInside(code, at, at + match.length) ? `${/^`*/.exec(match)?.[0] ?? ""}${to.replaceAll("`", "")}${/`*$/.exec(match)?.[0] ?? ""}` : to;
 
 /** Codex's models that come closest to one of Claude's. */
 function choices(name: string, models: Model[] | null): string[] {
@@ -120,11 +130,12 @@ function judge(line: string, models: Model[] | null, hasClaude: boolean, paths: 
   const swap = (find: RegExp, to: string | null | ((match: string) => string | null), why: string) => {
     if (!new RegExp(find.source, find.flags.replace("g", "")).test(text)) return;
     whys.push(why);
+    const code = codeSpans(text);
     text = text.replace(find, (match, ...rest: unknown[]) => {
       const next = typeof to === "function" ? to(match) : to;
       if (next === null) isKnown = false;
-      const [at, whole] = rest.filter((part) => part !== undefined).slice(-2) as [number, string];
-      return next === null ? match : inPlace(whole, at, match, next);
+      const at = rest.findLast((part) => typeof part === "number") as number;
+      return next === null ? match : inPlace(code, at, match, next);
     });
   };
   for (const { find, to, why } of TOOLS) swap(find, to, why);
@@ -146,13 +157,16 @@ function judge(line: string, models: Model[] | null, hasClaude: boolean, paths: 
   for (let n = 0; n < most; n++) {
     let to = text;
     const used = new Set<string>();
-    for (const find of finds) to = to.replace(find, (match, name: string, at: number, whole: string) => {
-      const list = options.get(name.toLowerCase()) ?? [];
-      const model = list[n] ?? list[0];
-      if (!model) return match;
-      used.add(model);
-      return isQuoted(whole, at, at + match.length) ? model : `\`${model}\``;
-    });
+    for (const find of finds) {
+      const taken = [...codeSpans(to), ...quotes(to)]; // here a name takes no backticks of its own
+      to = to.replace(find, (match, name: string, at: number) => {
+        const list = options.get(name.toLowerCase()) ?? [];
+        const model = list[n] ?? list[0];
+        if (!model) return match;
+        used.add(model);
+        return isInside(taken, at, at + match.length) ? model : `\`${model}\``;
+      });
+    }
     fixes.push({ label: `use ${[...used].join(" and ")}`, to });
   }
   const [only] = names;
