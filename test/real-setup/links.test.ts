@@ -20,7 +20,7 @@ async function withCode(folders: Record<string, Tree>, tree: Tree = { ".claude/C
   await fill(dir, { ".claude.json": account(Object.keys(folders).map(full)) });
   return dir;
 }
-const go = (dir: string, command = PORT, keys = ["y"]) => press(`${command}${/check|undo|push/.test(command) ? "" : " --no-ai"}`, dir, keys, { env: quick(dir) });
+const go = (dir: string, command = PORT, keys = ["y"]) => press(`${command}${/check|undo/.test(command) ? "" : " --no-ai"}`, dir, keys, { env: quick(dir) });
 const dry = async (dir: string, command = PORT) => (await go(dir, `${command} --dry-run`, [])).said;
 /** The number in the list of the line that names this path. */
 const number = async (dir: string, path: string) => new RegExp(`^ *(\\d+) +${path.replaceAll(".", "\\.")}`, "m").exec(await dry(dir))?.[1] ?? "none";

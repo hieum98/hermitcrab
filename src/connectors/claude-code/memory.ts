@@ -4,7 +4,7 @@ import type { Fact, Found, LeftOut, Source } from "../../core/types.ts";
 import { NOT_A_KEY } from "../../guard/keys.ts";
 import { noteWithKey } from "../../guard/scanner.ts";
 import { decodeExactly, readOrNull, readTree, splitFrontmatter } from "../files.ts";
-import { isHome, nameOf, readProjects } from "./projects.ts";
+import { homesOf, isHome, nameOf } from "./projects.ts";
 
 const AI = "claude-code";
 /** A passage longer than this is kept whole, as one note. */
@@ -38,7 +38,7 @@ export async function collectMemory(realHome: string, today: string): Promise<Me
     return [];
   });
   if ((await readdir(join(realHome, ".claude/agent-memory")).catch(() => [])).length > 0) memory.leftOut.push({ item: "memory of your subagents", reason: "Codex's subagents have no memory of their own, so it isn't moved." });
-  const { homes } = await readProjects(realHome);
+  const homes = await homesOf(realHome);
   for (const slug of projects.sort()) {
     const folder = join(root, slug, "memory");
     const project = nameOf(slug, homes);
@@ -109,8 +109,8 @@ interface Passage {
 
 /**
  * Cuts a text into bullets and paragraphs, each with the heading above it.
- * What belongs together stays together: code, a paragraph with a label like **Why:** and what it explains,
- * sub-bullets, and a list with the line that leads into it ("Don't:").
+ * What belongs together stays together: code, a paragraph with a label like **Why:**, sub-bullets,
+ * and a list with the line that leads into it ("Don't:").
  */
 export function passages(body: string, isIndex: boolean): Passage[] {
   const out: Passage[] = [];
@@ -170,11 +170,7 @@ export function passages(body: string, isIndex: boolean): Passage[] {
       }
     } else if (mode === "skip" && !gap) {
       // The rest of a link line in the index.
-    } else if (!gap) append(own);
-    else if (mode !== "skip" && lines.length > 0 && LABEL.test(line)) {
-      append(line);
-      mode = "text"; // the next bullet is one of its own
-    }
+    } else if (!gap || (mode === "text" && LABEL.test(line))) append(own);
     else {
       flush();
       lines.push(line);

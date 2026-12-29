@@ -1,8 +1,6 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { codeLines } from "../../core/fixes.ts";
 import type { LeftOut } from "../../core/types.ts";
-import { holdsKnownKey } from "../../guard/keys.ts";
 import { decodeExactly, splitFrontmatter, withoutOurs } from "../files.ts";
 
 const MAX_DEPTH = 4;
@@ -16,20 +14,6 @@ export interface Inlined {
   unread?: boolean;
   /** What Hermitcrab wrote earlier and was taken out again, because a line or a link leads to Codex's AGENTS.md. */
   ours?: string[];
-}
-
-/** The files a file pulls in, by the names that stand there. A name that's no file, like "@alice", isn't one. */
-export async function namesPulledIn(file: string, home: string): Promise<string[]> {
-  const lines = (decodeExactly(await readFile(file)) ?? "").split(/\r?\n/);
-  const inCode = codeLines(lines);
-  const names = lines.flatMap((line, n) => (inCode.has(n) ? [] : [OWN_LINE.exec(line)?.[1] ?? "", ...[...line.replace(/`[^`]*`/g, "").matchAll(IN_SENTENCE)].map((match) => match[1] ?? "")]));
-  const isFile = (name: string) => {
-    const plain = name.replaceAll("\\ ", " ");
-    return stat(plain.startsWith("~/") ? join(home, plain.slice(2)) : resolve(dirname(file), plain)).then((info) => info.isFile(), () => false);
-  };
-  const found: string[] = [];
-  for (const name of new Set(names.filter((name) => name && !holdsKnownKey(name)))) if (await isFile(name)) found.push(name);
-  return found;
 }
 
 /**

@@ -19,7 +19,7 @@ After a sync the user knows that everything arrived, and which lines don't fit C
 ### Milestone 1: one list, one yes, one report
 - R14. WHEN `port`, `push` or `pull` has something to accept, THE SYSTEM SHALL show it all in one numbered list, each line with a suggested answer, and what Codex's files would become. One yes takes everything. Nothing is saved or written before it.
   - 3 new rules, 40 facts, 1 line that doesn't fit -> one question, one key.
-  - Suggested: save what's new or changed; keep in the store what was removed here; the first fix for a line that doesn't fit, but for a line of memory, leaving it as it is (real-setup R1).
+  - Suggested: save what's new or changed; keep in the store what was removed here; the first fix for a line that doesn't fit.
 - R15. WHEN a number is typed, THE SYSTEM SHALL ask about that line alone, show what changed in the result, and come back to the one question. The user can also go through the groups, or save without writing to Codex.
 - R16. WHEN a fact or a fix is shown, THE SYSTEM SHALL let the user write their own words instead, typed or pasted. A fact written that way isn't asked about again while its line stays the same. Words that hold a key are refused.
 - R17. IF something has no good suggestion (two versions of one thing), THE SYSTEM SHALL ask about it first, by itself.
@@ -60,7 +60,7 @@ After a sync the user knows that everything arrived, and which lines don't fit C
 - C4. Codex reads by itself only on the user's plan. With an API key it says that it didn't, since that costs money.
 
 ## Out of scope
-Starting servers to see if they work; checking project folders, except whether their `AGENTS.md` link leads to a file (real-setup R8); changing Claude Code's files; fixing without asking.
+Starting servers to see if they work; checking project folders; changing Claude Code's files; fixing without asking.
 
 ## Clarifications
 Hieu's change of 2026-12-22 (quoted above):
