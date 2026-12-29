@@ -1,4 +1,4 @@
-<!-- from: spec.md@52d7cdf7 core.md@747746e4 brief.md@0d64d4d7 -->
+<!-- from: spec.md@578f8149 core.md@747746e4 brief.md@0d64d4d7 -->
 # Tasks: what the first real setup showed
 
 ## Milestone 1: memory keeps its meaning
@@ -19,5 +19,8 @@
 - [x] V11. Plugins and account skills in the report, processor time. (R14, R15) 72528fb
 - [x] V12. Packages, one at a time. (R16) d2bb1dc
 - [x] V12a. Fresh review of this milestone and its fixes. 20a0f7b
-- [x] V13. Dry run on the real setup, full cycle on a copy. (R17, R18) In the same snapshot as V14.
-- [x] V14. Coverage and the packet. The last snapshot; its hash is in the message to Hieu.
+- [x] V13. Dry run on the real setup, full cycle on a copy. (R17, R18) 4ed23ca
+- [x] V14. Coverage and the packet. 4ed23ca
+
+## After the review
+- [x] V15. Hieu's answers in the spec, two small flaws in what the commands say, README, LICENSE, a fresh clone.

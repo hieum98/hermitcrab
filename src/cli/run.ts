@@ -159,7 +159,7 @@ export async function run(args: string[], world: World): Promise<number> {
   program.addCommand(act("status", "show what changed, and write nothing", async (job) => {
     await move(job, { from: "claude-code" });
     const contents = await job.store.read();
-    if (!isEmpty(contents) && contents.clashes.length === 0 && !contents.factClashes) await move(job, { to: "codex" }, contents);
+    if (!isEmpty(contents) && contents.clashes.length === 0 && !contents.factClashes) await move(job, { to: "codex", isListed: true }, contents);
     return DONE;
   }, [], false));
   program.addCommand(act("import", "find facts about you in your chats, and save what you accept", async (job, { paste, again }, [, path]) => {
@@ -230,7 +230,7 @@ async function undo(job: Job): Promise<number> {
     terminal.say("There's nothing to undo.");
     return DONE;
   }
-  terminal.say([`The last pull was on ${last.time.slice(0, 10)}.`, "Undoing it would:", ...last.files.map(({ path, isNew }) => `  ${isNew ? "delete  " : "put back"}  ${placeName(path, job)}`)].join("\n"));
+  terminal.say([`The last pull was on ${new Date(last.time).toLocaleDateString("sv")}.`, "Undoing it would:", ...last.files.map(({ path, isNew }) => `  ${isNew ? "delete  " : "put back"}  ${placeName(path, job)}`)].join("\n"));
   if (dry) return NEEDS_USER;
   if (!job.yes && (await askOr(terminal, "Nothing was put back.", `Put back everything as it was before (${count(last.files.length, "file")})?`, [{ key: "y", label: "yes" }, { key: "n", label: "no" }])) !== "y") {
     terminal.say("Nothing was changed.");

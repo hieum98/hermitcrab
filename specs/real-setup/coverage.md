@@ -15,7 +15,7 @@
 | R11 | `links`: no second question; turned down, deleted, later, `--again`; saving only. `review-2`: "no" remembers nothing, an old "no" outlives later runs. `review-3`: an undo that was cut off | pass |
 | R12 | `links`: 32 KB, `@path` lines, a closed folder, a disk without links. `review-2`: an unreadable file, a full disk, folders above. `review-3`: an override above, nothing left for the project | pass |
 | R13 | `links`: planted account data, a key and line breaks in folder names, nothing in the store. `review-1`: a key only Secretlint knows, odd signs | pass |
-| R14 | `report`: a plugin with 7 skills and a server, one that's off or can't be read, servers in its own file; the account used last, a skill of the user's own called `synced`, dot folders. `review-3`: every shape of a plugin and of the account folder, names that look like keys, broken links | pass |
+| R14 | `report`: a plugin with 7 skills and a server, one that's off or can't be read, servers in its own file; the account used last, a skill of the user's own called `synced`, dot folders. `review-3`: every shape of a plugin and of the account folder, names that look like keys, broken links. `polish`: a plugin's skills that are switched off | pass |
 | R15 | `claude-code-to-codex/review-5`: processor time, still 5 seconds | pass |
 | R16 | The whole suite with each new version, one after the other | see below |
 | R17 | Tried by hand on the real setup, with fingerprints before and after | see below |
@@ -62,10 +62,8 @@ Input: the setup with its memory and plugins, made-up keys, two projects copied.
 The copy was deleted.
 
 ## Code coverage
-98.2% of lines, 96.4% of statements, 89.9% of branches, 95.7% of functions. 789 tests pass and 4 fail as expected (R3), of which 92 pass in `test/real-setup`.
+98.2% of lines, 96.4% of statements, 89.9% of branches, 95.7% of functions. 792 tests pass and 4 fail as expected (R3), of which 95 pass in `test/real-setup`.
 
 ## Spec, core idea and plan against the code
-- One departure from the letter of the spec: R14 says that skills switched off in `skillOverrides` aren't listed. For a plugin's skills they are, since Claude Code doesn't apply that setting to them.
-- D4 named Secretlint 15.5.0 and rulesync 57.0.0 (R16 above).
 - Folder names of projects also stand in Hermitcrab's own folder on the computer, since undo needs them. R13 names only the personal half and Codex.
-- "No `.git` above a project" (R12) can't be tested on this login node.
+- "No `.git` above a project" (R12) is tested only where the temporary folder is in no repository. Checked on a fresh clone with it in `/dev/shm`.

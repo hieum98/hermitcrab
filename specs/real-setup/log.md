@@ -49,7 +49,7 @@ Fixed, each with a test in `review-2` that failed first:
 
 ## Milestone 3
 - Locked test changed: `claude-code-to-codex/review-5` `test_r32_odd_lines_do_not_take_long` counts processor time (R15, with Hieu's answer of 2026-12-28).
-- `skillOverrides` is applied to skills from the Claude account only. Claude Code doesn't apply it to a plugin's skills: on Hieu's computer research-desk's 7 skills are "off" there and are still offered in a session. So a plugin that's on is listed with all its skills.
+- `skillOverrides` is applied to skills from the Claude account only. Claude Code doesn't apply it to a plugin's skills: on Hieu's computer one plugin's 7 skills are "off" there and are still offered in a session. So a plugin that's on is listed with all its skills.
 - Of several account folders in `skills/synced`, the one updated last is listed. Which account is signed in stands in `~/.claude.json`, and R13 keeps that closed.
 - The clauses that spec.md lists as MODIFIED are updated in the two earlier specs, and one invariant in the first plan. Upstream documents that still say something else, for Hieu to change: blueprint, "From `~/.claude.json`, copy only `mcpServers`" and the table row below it (folder names of projects too); design, the table with `CLAUDE.md` -> `~/.codex/AGENTS.md` (a project's `CLAUDE.md` -> a link beside it).
 - Found by the package run: a plugin named without a shop (`x`, only in a test) got a line of its own, which broke `claude-code-to-codex/review-1` `test_r11_other_settings...`. A plugin's id always has the form `name@shop`, so only those count.
@@ -82,3 +82,12 @@ Not changed:
 ### The end of the run
 - Dry run on the real setup and full cycle on a copy, on the final code: in `coverage.md`.
 - V13 and V14 share the last snapshot, since V13 changed no file but these pages.
+
+## Hieu's answers to the review, 2026-12-28
+Hieu: "YEs, as your recs, polish all and commit into main then I will public".
+- The eleven snapshots became commits on `sdd/real-setup`. The polish is one more commit, and `main` starts there.
+- R14 and D4 are changed in spec.md, under Clarifications.
+- Two small flaws came up while a sample run was made for the README: `status` pointed to itself, and `undo` gave the day in UTC. Test in `polish`, seen failing, locked, fixed.
+- "No `.git` above a project" was tested after all, on a fresh clone with its temporary folder in `/dev/shm`.
+- `package.json` keeps `"private": true` and version 0.0.0. That blocks only `npm publish`, which the blueprint plans for version 0.1.0.
+- The test merge waits for Hieu, since the rules ask for going through it together.

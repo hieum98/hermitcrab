@@ -1,4 +1,4 @@
-<!-- from: spec.md@52d7cdf7 core.md@747746e4 brief.md@0d64d4d7 -->
+<!-- from: spec.md@578f8149 core.md@747746e4 brief.md@0d64d4d7 -->
 # Plan: what the first real setup showed
 
 No new packages. Built on the first three parts; their plans and invariants still hold, except where spec.md says MODIFIED.

@@ -1,11 +1,16 @@
 # Review: what the first real setup showed
 
-**Status.** All three milestones are built, and all 18 requirements are done. The run ended because no work is left. The five problems of the first dry run are gone. Nothing is committed, and nothing was written to your setup or your projects.
+**Status.** All three milestones are built, and all 18 requirements are done. The five problems of the first dry run are gone. It's committed, and nothing was written to a real setup or a real project.
 
-## Questions
-1. **Commit?** Ten commits and one for this page, on a new branch `sdd/real-setup`, on this computer only (the list is below). Recommended: yes.
-2. **rulesync 57.0.0 and Secretlint 15.5.0: now or later?** Both pass every test, but both came out on the day of the run, and both read your whole setup before keys are taken out. Recommended: later, once they've been out for a week. Until then rulesync stays at 53.1.0 and Secretlint at 15.1.0. Taking them now changes two version numbers and no code.
-3. **May R14 say this?** "Skills switched off in `skillOverrides` aren't listed" gets the addition "a plugin's skills are listed anyway". Claude Code doesn't apply that setting to them: your seven research-desk skills are "off" there, and sessions still offer them. Recommended: yes. If no, the report wouldn't mention those seven.
+## Questions, answered on 2026-12-28: "as your recs"
+1. **Commit?** Yes, on `sdd/real-setup`, and then on `main`.
+2. **rulesync 57.0.0 and Secretlint 15.5.0: now or later?** Later, from 2027-01-04 on. Both pass every test, but both came out on the day of the run, and both read the whole setup before keys are taken out.
+3. **May R14 say that a plugin's skills are listed also when `skillOverrides` switches them off?** Yes. Claude Code doesn't apply that setting to them.
+
+## Polished afterwards
+- A README, and the MIT license that `package.json` already named.
+- `status` no longer tells the user to "see hermitcrab status", and `undo` names the day in the user's own time zone. Each had a test that failed first (`polish`).
+- Every CI step ran on a fresh clone, with a temporary folder outside any repository. So "no `.git` above a project" (R12) is tested now too.
 
 ## What a port does now
 - Memory reaches Codex in your words. A fix is suggested only for instructions.
@@ -36,7 +41,7 @@
 **Expected to fail, because of R3:** `claude-code-to-codex/memory` `test_r23_type_feedback`, and three cases of `claude-code-to-codex/review-3` `test_r23_a_colon_in_the_description_keeps_the_type`. All four expect feedback to count everywhere. Reviewer: justified.
 
 ## Evidence
-- **789 tests pass** and 4 fail as expected, with 98.2% of lines covered. Requirement by requirement: `coverage.md`.
+- **792 tests pass** and 4 fail as expected, with 98.2% of lines covered. Requirement by requirement: `coverage.md`.
 - **Your setup, dry run:** nothing changed, and none of the five problems.
 - **A copy of it, full cycle:** the real Codex loaded 1 rule, 5 skills, 2 servers, 102 facts and every line of two projects' `CLAUDE.md`. 339 lines of memory arrived word for word. A second port changed nothing, undo left nothing, and no made-up key showed up anywhere. The copy is deleted.
 - **Links on the shared disk**, where your projects are: made, looked at after a minute, undone.
@@ -56,33 +61,7 @@ Node 24.24.0 was added with nvm (your default is still 20). The Codex program un
 ## For you to change upstream
 - Blueprint, "From `~/.claude.json`, copy **only** `mcpServers`" and the table row "`~/.claude.json`, `mcpServers` only": add the folder names under `projects`.
 - Design, below the table row "`CLAUDE.md`, `.claude/rules/` -> `~/.codex/AGENTS.md`": add a row "a project's `CLAUDE.md` -> a link `AGENTS.md` beside it".
-- `papers/START-HERE.md` and `program/hermitcrab-try.tgz` still describe and hold the version before this one.
-
-## Commits asked for
-Branch `sdd/real-setup`, from `sdd/claude-code-to-codex`:
-
-| Snapshot | Message |
-|---|---|
-| d829ca1 | Real setup 1: spec, core idea, and tests for memory |
-| 5efc674 | Real setup 1: memory keeps its words, its project and its order |
-| b0340e4 | Real setup 1: fixes for the fresh review |
-| 55972ce | Real setup 2: tests for a link in each project |
-| e0f19b3 | Real setup 2: a project's CLAUDE.md reaches Codex through a link |
-| b100613 | Real setup 2: fixes for the fresh review |
-| 2cd4c6d | Real setup 3: tests for the report and for slow lines |
-| 72528fb | Real setup 3: what plugins and the Claude account bring is named |
-| d2bb1dc | Real setup 3: newer tsdown, Codex and Secretlint |
-| 20a0f7b | Real setup 3: fixes for the fresh review |
-| this one | Real setup: dry run, full cycle, coverage and the review page |
 
 ## Next
-1. Your answers, then the commits.
-2. The test merge: the feature's tests move into the main suite, and we go through the plan together.
-3. The real port, whenever you like. It's yours to run:
-   ```
-   cd /gpfs/projects/uonlp/hieum/hermitcrab/code
-   export PATH=$HOME/.nvm/versions/node/v24.24.0/bin:$PATH
-   npm run build
-   node dist/cli/main.js port --from claude-code --to codex
-   ```
-   It shows one list first and asks once. Three of your projects would get a new, uncommitted `AGENTS.md`. The Hugging Face server needs `HF_MCP_SERVER_AUTHORIZATION` in the shell that starts Codex, which isn't set now. If you're signed in to Codex, it also reads the converted text; `--no-ai` turns that off.
+1. The test merge: the feature's tests move into the main suite, and Hieu and the agent go through the plan together.
+2. The first real port, which is Hieu's to run.

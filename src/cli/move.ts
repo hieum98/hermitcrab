@@ -45,6 +45,8 @@ export interface What {
   onlyFit?: boolean;
   /** Bring back what the user decided about such lines earlier. */
   again?: boolean;
+  /** The user has just seen what stays behind. */
+  isListed?: boolean;
 }
 
 /** What a run did, for the report. */
@@ -66,7 +68,7 @@ interface Outcome {
 }
 
 /** Collects, saves, writes to Codex, or all of it: everything on one list, one yes, and a report. Returns whether something waits for the user. */
-export async function move(job: Job, { from, to, onlyFit = false, again = false }: What, stored?: Contents): Promise<boolean> {
+export async function move(job: Job, { from, to, onlyFit = false, again = false, isListed = from !== undefined }: What, stored?: Contents): Promise<boolean> {
   const { terminal, dry } = job;
   const gathered = from ? await gather(job) : undefined;
   if (gathered === null) {
@@ -86,7 +88,7 @@ export async function move(job: Job, { from, to, onlyFit = false, again = false 
     const fitted = fit && (!isEmpty(collected) || (links?.changes.length ?? 0) > 0) ? await fit.fit(collected, answers) : null;
     const contents = fitted?.contents ?? collected;
     const given = fitted?.given ?? contents;
-    return { ...(await draftOf(job, fitted !== null, contents, given, [...(got?.decisions ?? []), ...(fitted?.decisions ?? []), ...(links?.decisions ?? [])], links?.taken(answers), from ? "" : "- What was left out while collecting: see hermitcrab status")), agreed: got?.agreed ?? null, saved: got?.saved ?? NONE, changed: fitted?.changed ?? [], open: fitted?.open ?? 0, refused: links?.refused(answers) ?? [] };
+    return { ...(await draftOf(job, fitted !== null, contents, given, [...(got?.decisions ?? []), ...(fitted?.decisions ?? []), ...(links?.decisions ?? [])], links?.taken(answers), isListed ? "" : "- What was left out while collecting: see hermitcrab status")), agreed: got?.agreed ?? null, saved: got?.saved ?? NONE, changed: fitted?.changed ?? [], open: fitted?.open ?? 0, refused: links?.refused(answers) ?? [] };
   };
 
   const first = await make(new Map());

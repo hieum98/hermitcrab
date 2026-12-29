@@ -42,7 +42,7 @@ What Hieu's dry run offers can be accepted with one yes: no note is falsified, o
 - R13. WHEN `~/.claude.json` is read, THE SYSTEM SHALL pass on `mcpServers` and the folder names under `projects`, and nothing else. Folder names go only into the personal half and to Codex.
 
 ### Milestone 3: a truthful report, newer packages, the real try
-- R14. WHEN skills or servers come from a plugin that's switched on, or from the user's Claude account (`skills/synced`), THE SYSTEM SHALL list them by name as not moved, and why. Skills switched off in `skillOverrides` aren't listed. `.trash` and other folders with a dot in front are skipped silently.
+- R14. WHEN skills or servers come from a plugin that's switched on, or from the user's Claude account (`skills/synced`), THE SYSTEM SHALL list them by name as not moved, and why. Skills switched off in `skillOverrides` aren't listed, except a plugin's, since Claude Code doesn't apply that setting to them. `.trash` and other folders with a dot in front are skipped silently.
   - a plugin with 7 skills and 1 server -> one line for the plugin with these 8 names. Never "Claude Code doesn't use it either".
 - R15. The test for slow lines SHALL count processor time instead of time on the clock, with the same 5 seconds.
 - R16. WHEN a package is updated, THE SYSTEM SHALL pass every test with it, one package at a time. One that can't without a change to a spec stays at its version, and the packet says why.
@@ -67,6 +67,10 @@ Hieu, 2026-12-28:
 - Feedback from one project stays with it: "1,3 as you recs".
 - The locked timing test may count processor time: same answer.
 - A project without `AGENTS.md`: "we should create agents.md when codex missing".
+
+Hieu, 2026-12-28, after the review ("as your recs, polish all and commit into main"):
+- MODIFIED R14: a plugin's skills are listed also when `skillOverrides` switches them off.
+- MODIFIED D4: Secretlint stays at 15.1.0 and rulesync at 53.1.0 until 15.5.0 and 57.0.0 have been out for a week (2027-01-04). Both already pass every test.
 
 Decided by the agent, open to Hieu's veto:
 - D1. The new `AGENTS.md` is a link and not a copy (see core.md).
