@@ -1,6 +1,7 @@
 import { applyPlan, readWritten } from "../apply/apply.ts";
 import { planLinks } from "../connectors/codex/links.ts";
 import { planCodex } from "../connectors/codex/plan.ts";
+import { shownPath } from "../core/paths.ts";
 import type { Change, Contents, LeftOut, Plan } from "../core/types.ts";
 import { noteWithKey } from "../guard/scanner.ts";
 import { readRefused, writeRefused } from "../machine/refused.ts";
@@ -11,7 +12,7 @@ import { keysOf, printOf, showPlan } from "./pull.ts";
 import { gather, type Gathered, type Job } from "./push.ts";
 import { answerOf, review, showList, type Answers, type Decision, type Draft } from "./review.ts";
 import { askOr } from "./terminal.ts";
-import { count, placeName, reasons } from "./words.ts";
+import { count, oneLine, reasons } from "./words.ts";
 
 /** Nothing was ever saved. A store that was emptied since still has things to take out of an AI. */
 export const isEmpty = ({ setup, facts, version }: Contents): boolean => setup.size === 0 && facts.length === 0 && version.general.length === 0 && version.personal.length === 0;
@@ -60,9 +61,8 @@ interface Outcome {
   read: string | null;
   waiting: string[];
   leftOut: LeftOut[];
-  /** How many projects got a link, and how many couldn't. */
+  /** How many projects got a link. */
   links: number;
-  missed: number;
 }
 
 /** Collects, saves, writes to Codex, or all of it: everything on one list, one yes, and a report. Returns whether something waits for the user. */
@@ -96,7 +96,7 @@ export async function move(job: Job, { from, to, onlyFit = false, again = false 
   const isOpen = (gathered?.open ?? false) || (changes > 0 && !onlyFit) || !isQuiet;
   const missed = reasons(gathered?.leftOut ?? []);
   const sayMissed = () => missed.length > 0 && terminal.say(["\nNot moved:", ...missed].join("\n"));
-  const outcome: Outcome = { contents: first.contents, wrote: false, plans: [], saved: NONE, changed: 0, checked: null, read: null, waiting, leftOut: [], links: 0, missed: 0 };
+  const outcome: Outcome = { contents: first.contents, wrote: false, plans: [], saved: NONE, changed: 0, checked: null, read: null, waiting, leftOut: [], links: 0 };
 
   if (dry || (onlyFit ? isQuiet : (isQuiet && changes === 0))) {
     if (!onlyFit || first.decisions.length > 0) {
@@ -138,7 +138,7 @@ export async function move(job: Job, { from, to, onlyFit = false, again = false 
     }
   }
   if (outcome.plans.length > 0) outcome.checked = await checkArrived(job, outcome.contents);
-  if (outcome.wrote || outcome.plans.length > 0 || outcome.missed > 0) report(job, outcome);
+  if (outcome.wrote || outcome.plans.length > 0) report(job, outcome);
   else if (outcome.read && onlyFit) terminal.say(outcome.read);
   return waiting.length > 0 || (outcome.checked?.problems.length ?? 0) > 0;
 }
@@ -170,23 +170,21 @@ async function write(job: Job, { plan, changed }: Pick<Move, "plan" | "changed">
   if (!plan || plan.changes.length === 0) return;
   // Only what really gets written counts: a file the user edited stays as it is.
   outcome.changed += changed.filter((place) => plan.changes.some(({ path }) => path.startsWith(targetOf(place)) || (place.startsWith("fact:") && path.startsWith(".agents/skills/about-")))).length;
-  const { run, missed } = await applyPlan(plan, { home: job.home, machine: job.machine });
-  const never = missed.filter(({ canPass }) => !canPass).map(({ path }) => path);
-  if (never.length > 0) await writeRefused(job.machine, [...(await readRefused(job.machine)), ...never]);
-  outcome.waiting.push(...missed.map(({ path, code, canPass }) => `${placeName(path, job)}: ${canPass ? `the link couldn't be made this time (${code}), so Codex gets no instructions for that project yet. The next run offers it again.` : "this folder can't hold a link, so Codex gets no instructions for that project. To try once more: hermitcrab check --again"}`));
-  outcome.missed += missed.length;
-  outcome.links += plan.changes.filter(({ link }) => link !== undefined).length - missed.length;
-  if (run) outcome.plans.push(plan);
+  const { missed } = await applyPlan(plan, { home: job.home, machine: job.machine });
+  outcome.links += plan.changes.filter((change) => change.link !== undefined && !missed.includes(change.path)).length;
+  if (missed.length > 0) await writeRefused(job.machine, [...(await readRefused(job.machine)), ...missed]);
+  outcome.waiting.push(...missed.map((path) => `${oneLine(shownPath(path, job.home))}: this folder can't hold a link, so Codex gets no instructions for that project. To try once more: hermitcrab check --again`));
+  outcome.plans.push(plan);
   outcome.leftOut = [...outcome.leftOut, ...plan.leftOut];
 }
 
 /** The links that projects lack, as lines of the one list. */
 async function linker(job: Job, again: boolean) {
   const before = await readRefused(job.machine);
-  const { changes, leftOut, limits } = await planLinks(job.home, await readWritten(job.machine), before, again);
+  const { changes, leftOut } = await planLinks(job.home, await readWritten(job.machine), before, again);
   const decisionFor = (change: Change): Decision => ({
-    id: `link ${change.path}`, group: "Projects without an AGENTS.md", name: placeName(change.path, job), lines: [`would be a link to ${change.link}`],
-    question: `Make ${placeName(change.path, job)}, a link to ${change.link}?`, suggested: "y",
+    id: `link ${change.path}`, group: "Projects without an AGENTS.md", name: oneLine(shownPath(change.path, job.home)), lines: [`would be a link to ${change.link}`],
+    question: `Make ${oneLine(shownPath(change.path, job.home))}, a link to ${change.link}?`, suggested: "y",
     choices: [{ key: "y", label: "yes" }, { key: "l", label: "no, and never ask again" }, { key: "s", label: "ask me next time" }],
     all: { question: `Make AGENTS.md in all of these projects (${changes.length})?`, choices: [{ key: "a", label: "make all" }, { key: "c", label: "choose one by one" }, { key: "s", label: "ask me next time" }] },
   });
@@ -194,16 +192,10 @@ async function linker(job: Job, again: boolean) {
   const answered = (answers: Answers, key: string) => list.filter(({ decision }) => answerOf(answers, decision).key === key).map(({ change }) => change);
   return {
     changes, decisions: list.map(({ decision }) => decision),
-    taken: (answers: Answers) => {
-      const wanted = answered(answers, "y");
-      return { changes: wanted, leftOut: [...leftOut, ...wanted.flatMap(({ path }) => limits.get(path) ?? [])] };
-    },
+    taken: (answers: Answers) => ({ changes: answered(answers, "y"), leftOut }),
     refused: (answers: Answers) => [...before.filter((path) => !changes.some((change) => change.path === path)), ...answered(answers, "l").map(({ path }) => path)],
   };
 }
-
-/** Whether a project lacks its link, also when nothing else is there to bring to Codex. */
-export const lacksLinks = async (job: Job, again = false): Promise<boolean> => (await linker(job, again)).changes.length > 0;
 
 /** Where in Codex a part of the setup goes. */
 function targetOf(place: string): string {
@@ -292,7 +284,7 @@ function report({ terminal, env }: Job, { contents, saved, wrote, plans, checked
     ...(changed > 0 ? [line("Changed for Codex", `${count(changed, "line")}. Claude Code keeps its own.`)] : []),
     ...(checked ? [line(checked.ran ? "Checked" : "Not checked", checked.summary), ...checked.notes.map((note) => `    - ${note}`)] : []),
     ...(read ? [line("Read by Codex", read)] : []),
-    ...(lost > 0 ? [line("Not moved", `${count(lost, "thing")} left here or not the same in Codex, listed above`)] : []),
+    ...(lost > 0 ? [line("Not moved", `${count(lost, "thing")}, listed above`)] : []),
     needs.length > 0 ? `  Needs you:\n${needs.map((need) => `    - ${need}`).join("\n")}` : line("Needs you", "nothing"),
     ...(plans.length > 0 ? [`  To take back what was written: hermitcrab undo${plans.length > 1 ? ", twice" : ""}`] : []),
   ].join("\n"));

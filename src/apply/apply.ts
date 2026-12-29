@@ -25,8 +25,6 @@ const Item = z.object({
   written: z.string().nullable(),
   /** Set when this is a link in a project and not a file. */
   link: z.string().optional(),
-  /** Which link this run made, so that one the user made later isn't taken for it. */
-  made: z.string().optional(),
 });
 type Item = z.infer<typeof Item>;
 
@@ -50,25 +48,14 @@ export async function readWritten(machine: string): Promise<Written> {
   return (await readJson(writtenPath(machine), z.record(z.string(), z.string()))) ?? {};
 }
 
-/** Null for what isn't there. What can't be looked at is another matter. */
-function ifMissing(error: NodeJS.ErrnoException): null {
-  if (["ENOENT", "ENOTDIR"].includes(error.code ?? "")) return null;
-  throw error;
-}
-
 async function current(path: string): Promise<{ bytes: Uint8Array; mode: number } | null> {
   try {
     const [bytes, info] = [await readFile(path), await stat(path)];
     return { bytes, mode: info.mode & 0o777 };
   } catch (error) {
-    return ifMissing(error as NodeJS.ErrnoException);
+    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
+    throw error;
   }
-}
-
-/** Tells one link from another that leads to the same place. */
-async function markOf(path: string): Promise<string | undefined> {
-  const info = await lstat(path, { bigint: true }).catch(() => null);
-  return info ? `${info.ino}:${info.ctimeNs}` : undefined;
 }
 
 /** What stands at a path. For a place where only a link may stand, that's the link itself and never what it leads to. */
@@ -77,21 +64,20 @@ async function standing(path: string, isLink: boolean): Promise<{ bytes: Uint8Ar
     const now = await current(path);
     return now && { ...now, hash: hash(now.bytes) };
   }
-  const info = await lstat(path).catch(ifMissing);
+  const info = await lstat(path).catch(() => null);
   if (!info) return null;
   const bytes = new TextEncoder().encode(info.isSymbolicLink() ? await readlink(path) : "");
   return { bytes, mode: 0, hash: info.isSymbolicLink() ? hash(bytes) : "not a link" };
 }
 
 /** The only thing that may be made outside the home folder: a project's AGENTS.md, as a link to the CLAUDE.md beside it. */
-async function linkPlace({ path, link = "", action, before }: Change, home: string): Promise<string> {
+async function linkPlace({ path, link = "", action, before }: Change): Promise<string> {
   const isOurs = isAbsolute(path) && basename(path) === "AGENTS.md" && ["CLAUDE.md", ".claude/CLAUDE.md"].includes(link) && action === "create" && before === null;
-  if (!isOurs) throw new UserError("unsafe-path", "The plan names a link that Hermitcrab doesn't make, so nothing was changed.");
-  if (!(await stat(join(dirname(path), link)).catch(() => null))?.isFile()) throw new UserError("unsafe-path", changedSince(path, home).message);
+  if (!isOurs || !(await stat(join(dirname(path), link)).catch(() => null))?.isFile()) throw new UserError("unsafe-path", "The plan names a link that Hermitcrab doesn't make, so nothing was changed.");
   return join(await realpath(dirname(path)), basename(path));
 }
 
-/** A disk that can't hold links, or a folder that can't be written after all. Other errors, like a full disk, can pass. */
+/** A disk that can't hold links, or a folder that can't be written after all. */
 const CANT_LINK = new Set(["EPERM", "EACCES", "EROFS", "ENOSYS", "ENOTSUP", "EOPNOTSUPP", "EINVAL", "UNKNOWN"]);
 
 /** Follows a link to the file it means, also when that file isn't there yet, so that writing doesn't replace the link. */
@@ -127,16 +113,8 @@ async function put(path: string, bytes: Uint8Array, mode: number): Promise<void>
   }
 }
 
-/** A link that couldn't be made. */
-export interface Missed {
-  path: string;
-  code: string;
-  /** Whether trying again can help. */
-  canPass: boolean;
-}
-
-/** Writes a plan the user agreed to. Backs up first, and puts everything back if any step fails. `run` is empty when nothing was written. */
-export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite?: (n: number) => void } = {}): Promise<{ run: string; missed: Missed[] }> {
+/** Writes a plan the user agreed to. Backs up first, and puts everything back if any step fails. `missed`: links that couldn't be made there. */
+export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite?: (n: number) => void } = {}): Promise<{ run: string; missed: string[] }> {
   if (plan.changes.length === 0) return { run: "", missed: [] };
   const written = await readWritten(places.machine);
   const work: { change: Change; item: Item; mode: number }[] = [];
@@ -145,7 +123,7 @@ export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite
 
   for (const [n, change] of plan.changes.entries()) {
     const isLink = change.link !== undefined;
-    const real = isLink ? await linkPlace(change, places.home) : await realPath(places.home, change.path);
+    const real = isLink ? await linkPlace(change) : await realPath(places.home, change.path);
     const now = await standing(real, isLink);
     if ((now?.hash ?? null) !== change.before) {
       throw changedSince(change.path, places.home);
@@ -162,7 +140,7 @@ export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite
   const manifest: Manifest = { time: new Date().toISOString(), target: plan.target, home: places.home, state: "applying", items: work.map((w) => w.item), folders: await missingFolders(work.filter((w) => w.change.after).map((w) => w.item.real)) };
   await writeJson(join(folder, "manifest.json"), manifest);
 
-  const missed: Missed[] = [];
+  const missed: string[] = [];
   try {
     for (const path of manifest.folders) await mkdir(path, { recursive: true });
     for (const [n, { change, item, mode }] of work.entries()) {
@@ -170,16 +148,11 @@ export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite
       const now = await standing(item.real, change.link !== undefined);
       if ((now?.hash ?? null) !== change.before) throw new Error(`${shownPath(change.path, places.home)} changed meanwhile`);
       if (change.link !== undefined) {
-        // This never replaces anything: it fails when something stands there. Any other error is about that one project.
-        const code = await symlink(change.link, item.real).then(() => null, (error: NodeJS.ErrnoException) => {
-          if (error.code === "EEXIST" || !error.code) throw error;
-          return error.code;
+        // This never replaces anything: it fails when something stands there.
+        await symlink(change.link, item.real).catch((error: NodeJS.ErrnoException) => {
+          if (!CANT_LINK.has(error.code ?? "")) throw error;
+          missed.push(change.path);
         });
-        if (code !== null) missed.push({ path: change.path, code, canPass: !CANT_LINK.has(code) });
-        else {
-          item.made = await markOf(item.real);
-          await writeJson(join(folder, "manifest.json"), manifest);
-        }
       } else if (change.after) await put(item.real, change.after, mode);
       else await rm(item.real);
     }
@@ -188,19 +161,16 @@ export async function applyPlan(plan: Plan, places: Places, hooks: { beforeWrite
       for (let [at, depth] = [dirname(item.real), change.path.split("/").length - 1]; depth > 2; [at, depth] = [dirname(at), depth - 1]) if (!(await rmdir(at).then(() => true, () => false))) break;
     }
     const next = { ...written };
-    const items = manifest.items.filter(({ path }) => !missed.some((one) => one.path === path));
+    const items = manifest.items.filter(({ path }) => !missed.includes(path));
     for (const { path, after } of items) {
       if (after) next[path] = after;
       else delete next[path];
     }
     await writeJson(writtenPath(places.machine), next);
     await writeJson(join(folder, "manifest.json"), { ...manifest, items, state: items.length > 0 ? "done" : "put-back" });
-    if (items.length === 0) return { run: "", missed };
   } catch (error) {
-    const { skipped, stuck = [] } = await putBack(folder, manifest, places.machine, "put-back");
-    const name = (paths: string[]) => paths.map((path) => shownPath(path, places.home)).join(", ");
-    const except = [...(skipped.length > 0 ? [`those someone else changed: ${name(skipped)}`] : []), ...(stuck.length > 0 ? [`those that can't be reached: ${name(stuck)}`] : [])];
-    const rest = except.length > 0 ? `The files were put back as they were, except ${except.join(", and ")}.` : "Every file was put back as it was, so nothing changed.";
+    const { skipped } = await putBack(folder, manifest, places.machine, "put-back");
+    const rest = skipped.length > 0 ? `The files were put back as they were, except those someone else changed: ${skipped.map((path) => shownPath(path, places.home)).join(", ")}.` : "Every file was put back as it was, so nothing changed.";
     throw new UserError("failed", `Writing stopped (${error instanceof Error ? error.message : "unknown reason"}). ${rest}`);
   }
   return { run: id, missed };
@@ -223,46 +193,16 @@ async function missingFolders(files: string[]): Promise<string[]> {
   return [...missing].sort((a, b) => a.length - b.length);
 }
 
-/** What came of undoing. `skipped`: changed by someone since. `stuck`: links in a folder that can't be reached or written. */
-export interface PutBack {
-  restored: string[];
-  skipped: string[];
-  stuck?: string[];
-}
-
-/** Takes away a link that this run made. Null when it was gone already. */
-async function removeLink({ real, made }: Item): Promise<keyof PutBack | null> {
-  try {
-    const now = await standing(real, true);
-    if (!now) return (await stat(dirname(real)).catch(ifMissing)) ? null : "stuck";
-    if (made === undefined || made !== (await markOf(real))) return "skipped";
-    await rm(real);
-    return "restored";
-  } catch {
-    return "stuck";
-  }
-}
-
 /** Brings back what a run changed. A file that someone edited since, or whose backup is damaged, is skipped. */
-async function putBack(folder: string, manifest: Manifest, machine: string, state: "undone" | "put-back"): Promise<PutBack> {
-  const got = { restored: [] as string[], skipped: [] as string[], stuck: [] as string[] };
-  const { restored, skipped } = got;
+async function putBack(folder: string, manifest: Manifest, machine: string, state: "undone" | "put-back"): Promise<{ restored: string[]; skipped: string[] }> {
+  const restored: string[] = [];
+  const skipped: string[] = [];
   const written = await readWritten(machine);
-  const forget = (item: Item) => {
-    if (item.written) written[item.path] = item.written;
-    else delete written[item.path];
-  };
   if (state === "undone") await writeJson(join(folder, "manifest.json"), { ...manifest, state: "undoing" });
   for (const item of [...manifest.items].reverse()) {
-    if (item.link !== undefined) {
-      const came = await removeLink(item);
-      if (came) got[came].push(item.path);
-      // A link that the user deleted before the undo stays known, so it isn't offered again.
-      if (came === "restored" || (came === null && manifest.state !== "done")) forget(item);
-      continue;
-    }
-    await removeHalfWritten(item.real);
-    const now = await standing(item.real, false);
+    const isLink = item.link !== undefined;
+    if (!isLink) await removeHalfWritten(item.real);
+    const now = await standing(item.real, isLink);
     const is = now?.hash ?? null;
     const was = item.before?.hash ?? null;
     const backup = item.before && (await readFile(join(folder, item.before.backup)).catch(() => null));
@@ -276,13 +216,14 @@ async function putBack(folder: string, manifest: Manifest, machine: string, stat
       await put(item.real, backup, item.before.mode);
     } else if (!item.before && now) await rm(item.real);
     if (is !== was || is === item.after) restored.push(item.path);
-    forget(item);
+    if (item.written) written[item.path] = item.written;
+    else delete written[item.path];
   }
   // Only folders this run made, and only while they're empty.
   for (const path of [...manifest.folders].reverse()) await rmdir(path).catch(() => {});
   await writeJson(writtenPath(machine), written);
   await writeJson(join(folder, "manifest.json"), { ...manifest, state });
-  return { restored: restored.reverse(), skipped: skipped.reverse(), ...(got.stuck.length > 0 && { stuck: got.stuck.reverse() }) };
+  return { restored: restored.reverse(), skipped: skipped.reverse() };
 }
 
 /** Later runs get names that sort later, even within one millisecond or with a clock that runs behind. */
@@ -316,19 +257,18 @@ const cutOff = async (places: Places) => (await runs(places.machine)).filter((ru
 export const wasCutOff = async (places: Places): Promise<boolean> => (await cutOff(places)).length > 0;
 
 /** Undoes the last run that wasn't undone yet. Null when there's none. */
-export async function undoLast(places: Places): Promise<PutBack | null> {
+export async function undoLast(places: Places): Promise<{ restored: string[]; skipped: string[] } | null> {
   const last = await latest(places);
   return last ? putBack(last.folder, last.manifest, places.machine, "undone") : null;
 }
 
-/** Puts back what a cut-off run wrote, and finishes an undo that was cut off. */
-export async function putBackCutOff(places: Places): Promise<PutBack> {
-  const all = { restored: [] as string[], skipped: [] as string[], stuck: [] as string[] };
+/** Puts back what a cut-off run wrote, and finishes an undo that was cut off. `skipped`: files that someone changed since. */
+export async function putBackCutOff(places: Places): Promise<{ restored: string[]; skipped: string[] }> {
+  const all = { restored: [] as string[], skipped: [] as string[] };
   for (const run of (await cutOff(places)).reverse()) {
     const got = await putBack(run.folder, run.manifest, places.machine, run.manifest.state === "undoing" ? "undone" : "put-back");
     all.restored.push(...got.restored);
     all.skipped.push(...got.skipped);
-    all.stuck.push(...(got.stuck ?? []));
   }
   return all;
 }

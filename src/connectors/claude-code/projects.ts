@@ -2,8 +2,7 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, sep } from "node:path";
 import { shownPath } from "../../core/paths.ts";
 import { holdsKnownKey } from "../../guard/keys.ts";
-import { scanForKeys } from "../../guard/scanner.ts";
-import { decode, ODD, readOrNull } from "../files.ts";
+import { decode, readOrNull } from "../files.ts";
 
 /** A folder Claude Code was used in, as it was named then and as it really stands. */
 export interface Folder {
@@ -11,86 +10,50 @@ export interface Folder {
   real: string;
 }
 
-export interface Projects {
-  /** The home folder by each of its names: it can be reached through links. */
-  homes: string[];
-  /** The projects that ~/.claude.json names and that still exist. */
-  folders: Folder[];
-  /** Folders it names that aren't there any more. */
-  gone: string[];
-  /** Folders whose name can't be shown or written. */
-  hidden: string[];
-  /** The file is there but can't be read, so nobody knows the projects. */
-  isUnread: boolean;
-}
-
 /** Claude Code names a project's memory folder after its path, with a dash for every other sign. */
 const slugOf = (path: string): string => path.replace(/[^A-Za-z0-9]/g, "-");
 
+/** The home folder by each of its names: it can be reached through a link. */
+export const homesOf = async (home: string): Promise<string[]> => [...new Set([home, await realpath(home).catch(() => home)])];
+
 export const isHome = (slug: string, homes: string[]): boolean => homes.some((home) => slugOf(home) === slug);
 
-/** What a project is called, going by its memory folder. "home" is the home folder itself. */
+/** What a project is called, going by its memory folder. */
 export function nameOf(slug: string, homes: string[]): string {
   const home = homes.map(slugOf).find((h) => slug === h || slug.startsWith(`${h}-`));
-  if (home === undefined) return `/${slug.replace(/^-/, "")}`;
-  const name = slug.slice(home.length + 1);
-  return name === "home" ? "~/home" : name || "home";
+  const name = slug.slice(home?.length ?? 0).replace(/^-+|-+$/g, "");
+  return home === undefined ? `/${name}` : name || "home";
 }
 
-const realOf = (path: string) => realpath(path).catch(() => null);
-const isFolder = (path: string) => stat(path).then((info) => info.isDirectory(), () => false);
-
-/** Looks up the projects. Nothing else in ~/.claude.json is looked at. */
-export async function readProjects(home: string): Promise<Projects> {
-  const top = (await realOf(home)) ?? home;
-  const found: Projects = { homes: [...new Set([home, top])], folders: [], gone: [], hidden: [], isUnread: false };
+/** The projects that ~/.claude.json names and that still exist. Nothing else in that file is looked at. */
+export async function projectFolders(home: string): Promise<Folder[]> {
   let names: string[];
   try {
     const account = await readOrNull(join(home, ".claude.json"));
-    names = account ? Object.keys((JSON.parse(decode(account)) as { projects?: object } | null)?.projects ?? {}).filter(isAbsolute) : [];
+    names = account ? Object.keys((JSON.parse(decode(account)) as { projects?: object } | null)?.projects ?? {}) : [];
   } catch {
-    return { ...found, isUnread: true }; // the collector tells the user
+    return []; // the collector tells the user
   }
-  const own = await Promise.all([".claude", ".codex", ".agents"].map(async (name) => (await realOf(join(home, name))) ?? join(top, name)));
-  const isIn = (path: string, folder: string) => path === folder || path.startsWith(folder + sep);
-  const fine = names.filter((path) => !ODD.test(path) && !holdsKnownKey(path));
-  const withKey = new Set((await scanForKeys(fine.join("\n"))).map((line) => fine[line - 1]));
+  const homes = await homesOf(home);
+  const found: Folder[] = [];
   for (const path of names) {
-    const real = await realOf(path);
-    if (real && isIn(real, top) && path.endsWith(real.slice(top.length))) {
-      const name = path.slice(0, path.length - (real.length - top.length));
-      if (!found.homes.includes(name) && (await realOf(name)) === top) found.homes.push(name);
-    }
-    if (!real) found.gone.push(path);
-    else if (real === top || !(await isFolder(real)) || own.some((folder) => isIn(real, folder))) continue;
-    else if (!fine.includes(path) || withKey.has(path)) found.hidden.push(path);
-    else found.folders.push({ path, real });
+    // A name ends up in Codex's instructions, so it can't bring lines of its own.
+    if (!isAbsolute(path) || /[\p{Cc}\u2028\u2029`]/u.test(path) || holdsKnownKey(path)) continue;
+    const real = await realpath(path).catch(() => null);
+    if (!real || homes.includes(real) || !(await stat(real)).isDirectory()) continue;
+    if (homes.some((h) => [".claude", ".codex", ".agents"].some((own) => `${real}${sep}`.startsWith(join(h, own) + sep)))) continue;
+    found.push({ path, real });
   }
   return found;
 }
 
-/** Where the memory of one project belongs. */
-export interface Place {
-  /** Its folder, when it's sure which one that is. */
-  heading?: string;
-  /** Every folder it can belong to: Claude Code gives look-alikes one memory. */
-  folders: string[];
-}
-
-/** The folders behind each project's name, as the user would write them. */
-export function placesByName({ homes, folders, gone, hidden }: Projects): Map<string, Place> {
-  const byName = new Map<string, Map<string, string | null>>(); // by the real folder; null: it can't be named
-  const add = (path: string, real: string, shown: string | null) => {
-    const name = nameOf(slugOf(path), homes);
-    const same = byName.get(name) ?? new Map<string, string | null>();
-    if (!same.has(real)) same.set(real, shown);
-    byName.set(name, same);
-  };
-  // A name ends up between backticks in Codex's instructions.
-  for (const { path, real } of folders) for (const by of [path, real]) add(by, real, path.includes("`") ? null : shownPath(path, ...homes));
-  for (const path of [...gone, ...hidden]) add(path, path, null);
-  return new Map([...byName].map(([name, same]) => {
-    const shown = [...same.values()].filter((path) => path !== null);
-    return [name, { ...(same.size === 1 && shown[0] !== undefined && { heading: shown[0] }), folders: shown }];
-  }));
+/** The folder behind each project's name. A name that two folders share is left out. */
+export async function foldersByName(home: string): Promise<Map<string, string>> {
+  const homes = await homesOf(home);
+  const byName = new Map<string, Folder[]>();
+  for (const folder of await projectFolders(home)) {
+    const name = nameOf(slugOf(folder.path), homes);
+    byName.set(name, [...(byName.get(name) ?? []), folder]);
+  }
+  return new Map([...byName].filter(([, same]) => new Set(same.map((folder) => folder.real)).size === 1).map(([name, [first]]) => [name, shownPath((first as Folder).path, ...homes)]));
 }

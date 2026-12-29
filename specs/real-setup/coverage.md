@@ -3,15 +3,15 @@
 | Requirement | Tests in `test/real-setup` | Result |
 |---|---|---|
 | R1 | `memory`: word for word with `--yes`, a fix can still be picked, property over random lines | pass |
-| R2 | `memory`: seven lines in quotes, code and plain text, property over code spans. `review-1`: eleven more kinds of quotes and spans | pass |
-| R3 | `memory`: by type, in the home folder, and what reaches Codex. `review-1`: the type after a colon in the description | pass |
-| R4 | `memory`: a home behind a link. `review-1`: the other way round | pass |
-| R5 | `memory`: folder, file and order; two folders that look alike; a second port. `review-1`: rules put in front, taken out, moved, renamed; the same reason twice; `~/home`, dot folders, folders that are gone, links; a damaged `~/.claude.json` | pass |
-| R6 | `memory`: the sentence, no facts of a project, 120 folders within the limit. `review-1`: look-alikes, a very long name | pass |
-| R7 | `links`: one yes and the real Codex loads the text, inside and outside the home folder; 96 kinds of projects keep what they have; `pull`, and a home with nothing else; two names for one folder. `review-2`: an empty store, a backtick, a home behind a link, a project that changes meanwhile | pass |
-| R8 | `links`: a broken link is reported and left; `check` names a link whose file is gone. `review-2`: a broken override, a closed folder, the user's own link | pass |
-| R9 | `links`: nine plans that name another place are refused, a taken place too. `review-2`: settings folders that are projects | pass |
-| R10 | `links`: undo, also when something else stands there; `port` and `undo` cut off at every write. `review-2`: folders closed, read-only or renamed; the user's own link | pass |
-| R11 | `links`: no second question; turned down, deleted, later, `--again`; saving only. `review-2`: "no" remembers nothing, an old "no" outlives later runs | pass |
-| R12 | `links`: 32 KB, `@path` lines, a closed folder, a disk without links. `review-2`: an unreadable file, a full disk, folders above | pass |
-| R13 | `links`: planted account data, a key and line breaks in folder names, nothing in the store. `review-1`: a key only Secretlint knows, odd signs | pass |
+| R2 | `memory`: seven lines in quotes, code and plain text, property over code spans | pass |
+| R3 | `memory`: by type, in the home folder, and what reaches Codex | pass |
+| R4 | `memory`: a home behind a link | pass |
+| R5 | `memory`: folder, file and order; two folders that look alike; a second port | pass |
+| R6 | `memory`: the sentence, no facts of a project, 120 folders within the limit | pass |
+| R7 | `links`: one yes and the real Codex loads the text, inside and outside the home folder; 96 kinds of projects keep what they have; `pull`, and a home with nothing else; two names for one folder | pass |
+| R8 | `links`: a broken link is reported and left; `check` names a link whose file is gone | pass |
+| R9 | `links`: nine plans that name another place are refused, a taken place too | pass |
+| R10 | `links`: undo, also when something else stands there; `port` and `undo` cut off at every write | pass |
+| R11 | `links`: no second question; turned down, deleted, later, `--again`; saving only | pass |
+| R12 | `links`: 32 KB, `@path` lines, a closed folder, a disk without links | pass |
+| R13 | `links`: planted account data, a key and line breaks in folder names, nothing in the store | pass |
