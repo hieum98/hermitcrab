@@ -18,6 +18,6 @@
 - [x] V10. Tests for R14 and R15, seen failing, locked. 2cd4c6d
 - [x] V11. Plugins and account skills in the report, processor time. (R14, R15) 72528fb
 - [x] V12. Packages, one at a time. (R16) d2bb1dc
-- [x] V12a. Fresh review of this milestone and its fixes. SNAP
-- [ ] V13. Dry run on the real setup, full cycle on a copy. (R17, R18)
-- [ ] V14. Coverage and the packet.
+- [x] V12a. Fresh review of this milestone and its fixes. 20a0f7b
+- [x] V13. Dry run on the real setup, full cycle on a copy. (R17, R18) In the same snapshot as V14.
+- [x] V14. Coverage and the packet. The last snapshot; its hash is in the message to Hieu.

@@ -77,3 +77,8 @@ Not changed:
 - A second computer with another home path doesn't put the facts in its own files' order. The first computer's order stays.
 - When a plugin is installed in several versions, the names of all of them are listed.
 - "No `.git` above a project" can't be tested here: somebody's empty `/tmp/.git` makes every folder in `/tmp` part of a repository.
+- Added after the review, for a gap the reviewer found by breaking the code: a folder whose name can't be shown still counts as a look-alike. The code already did that.
+
+### The end of the run
+- Dry run on the real setup and full cycle on a copy, on the final code: in `coverage.md`.
+- V13 and V14 share the last snapshot, since V13 changed no file but these pages.

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { applyPlan, undoLast } from "../../src/apply/apply.ts";
 import { collectClaudeCode } from "../../src/connectors/claude-code/collect.ts";
 import { collectMemory } from "../../src/connectors/claude-code/memory.ts";
+import { placesByName, readProjects } from "../../src/connectors/claude-code/projects.ts";
 import { planLinks } from "../../src/connectors/codex/links.ts";
 import { findMisfits } from "../../src/connectors/codex/misfits.ts";
 import type { Change } from "../../src/core/types.ts";
@@ -68,6 +69,16 @@ describe("R5: a bullet and the bold paragraph after it", () => {
     await fill(dir, { [`.claude/projects/${slug(join(dir, "app"))}/memory/a.md`]: typed("user", "- Likes snow.\n- Likes tea.\n") });
     await port(dir);
     expect(await refs()).toEqual(["a.md#1", ...(before ?? []).slice(1)]);
+  });
+});
+
+describe("R5: names that can't be shown", () => {
+  it("test_r5_a_folder_whose_name_can_t_be_shown_still_counts_as_a_look_alike", async () => {
+    const dir = await home({ "my-app/x": "", "my\u0007app/x": "", "web/x": "" });
+    await fill(dir, { ".claude.json": account(["my-app", "my\u0007app", "web"].map((name) => join(dir, name))) });
+    const places = placesByName(await readProjects(dir));
+    expect(places.get("my-app")).toEqual({ folders: ["~/my-app"] });
+    expect(places.get("web")).toEqual({ heading: "~/web", folders: ["~/web"] });
   });
 });
 
