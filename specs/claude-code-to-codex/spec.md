@@ -19,7 +19,7 @@ A developer runs one command and their Claude Code setup and memory work in Code
 - R2. WHEN a Claude Code home is collected, THE SYSTEM SHALL return its rules, skills with all their files, subagents, commands and MCP servers as one setup tree.
   - ordinary home -> `rules/CLAUDE.md`, `rules/git.md`, `skills/review/SKILL.md`, `skills/review/scripts/run.sh` (still executable), `subagents/tester.md`, `commands/fix.md`, `mcp.jsonc`.
   - empty home -> an empty tree and no error.
-- R3. WHEN `.claude.json` is read, THE SYSTEM SHALL pass on `mcpServers` and nothing else.
+- R3. WHEN `.claude.json` is read, THE SYSTEM SHALL pass on `mcpServers` and the folder names under `projects`, and nothing else (real-setup R13).
   - a planted account email and history text -> appear in no output and no temporary file.
 - R4. WHEN an MCP server has an `env` or `headers` value, THE SYSTEM SHALL replace the value with a named reference and return only the name.
   - `env.GITHUB_TOKEN = <key>` -> `${GITHUB_TOKEN}`; `Authorization: Bearer <key>` on server `remote` -> `Bearer ${REMOTE_AUTHORIZATION}`; two servers with the same name and different values -> `X` and `X_2`; an existing `${VAR}` is kept.
@@ -69,12 +69,12 @@ A developer runs one command and their Claude Code setup and memory work in Code
 
 ### Milestone 3: memory
 - R23. WHEN Claude Code memory is collected, THE SYSTEM SHALL turn each bullet or short paragraph into one fact with its place, and keep a longer passage (over 500 characters) whole as one note. Each fact keeps the heading it stood under, since a heading like "Never do these" turns the lines below it around.
-  - a file with 3 bullets -> 3 facts; a file about the user or how to work with them (its type is `user` or `feedback`) -> scope `all`; any other -> scope `project:<name>`; one bullet edited, collected again -> one update, not a new fact; the index file `MEMORY.md` -> its link lines are skipped, its other lines are read.
+  - a file with 3 bullets -> 3 facts; a file about the user (its type is `user`), or feedback in the home folder's own memory -> scope `all`; any other, feedback given in a project too -> scope `project:<name>` (real-setup R3); one bullet edited, collected again -> one update, not a new fact; the index file `MEMORY.md` -> its link lines are skipped, its other lines are read.
   - text that looks like a key -> held back and reported without the key.
 - R24. WHEN facts are written for Codex, THE SYSTEM SHALL put a block of at most 4 KB in `AGENTS.md` and the rest in a skill named `about-me`.
   - 500 facts -> block at most 4,096 bytes, no fact cut in the middle, every active fact in the block or the skill. Order: instructions, then preferences, newest first.
   - The block itself says what `about-me` holds and when to open it, because Codex shows the model only a skill's name.
-  - a project fact -> only in the skill, under that project's name. Retired and rejected facts -> nowhere.
+  - a project fact -> only in the skill, under that project's folder and the memory file it stood in. The block names those folders (real-setup R5, R6). Retired and rejected facts -> nowhere.
 - R25. THE SYSTEM SHALL read `CLAUDE.md` and `AGENTS.md` whole and carry them whole, never shortened, whatever their size. IF `AGENTS.md` would pass 32 KiB, THE SYSTEM SHALL say so before writing, since Codex shows a warning above that.
   - a 200 KB `CLAUDE.md` with files it pulls in -> every line arrives in `AGENTS.md`, and the real Codex loads them all.
 - R26. WHEN Claude Code or Codex files are collected after a pull, THE SYSTEM SHALL skip everything Hermitcrab itself wrote.
@@ -98,7 +98,7 @@ A developer runs one command and their Claude Code setup and memory work in Code
 - Nothing Hermitcrab reads is followed as an instruction.
 
 ## Out of scope
-GitHub, Google Drive and their sign-ins; the setup and review pages; ChatGPT to Claude beyond reading an export; the AI reader; storing key values; `forget` and `publish`; hooks and permissions beyond listing them; setup inside a project's own folder.
+GitHub, Google Drive and their sign-ins; the setup and review pages; ChatGPT to Claude beyond reading an export; the AI reader; storing key values; `forget` and `publish`; hooks and permissions beyond listing them; setup inside a project's own folder, except a link to its `CLAUDE.md` (real-setup R7).
 
 ## Clarifications
 Settled by Hieu, 2026-12-22, in the design: use without accounts; key values stay on the computer; Claude Code to Codex first; developers first; approve before saving; private by default. "ok, go ahead make sure to read sdd skills related in talapas to develop on your own clound machine so it will not affect my currnet setting."
@@ -126,6 +126,6 @@ Decided by the agent, open to Hieu's veto:
 - D4. A server whose address or arguments hold a key or a `${NAME}` is left out and listed.
 - D5. Hooks and permissions are listed only. rulesync's own permissions output would also switch on automatic approvals, so it is never used.
 - D6. Something deleted in Claude Code stays in the store unless the user says "everywhere".
-- D7. Claude Code keeps all memory in project folders. Facts about the user and how to work with them count for every project; the rest stay with their project, and so does anything without a type. The user can change this while approving.
+- D7. Claude Code keeps all memory in project folders. Facts about the user count for every project; the rest stay with their project, feedback included, and so does anything without a type. The user can change this while approving.
 - D8. In this version everything stays on the user's computer, in the same two halves that will later go to GitHub and Drive. Setup goes to the general half unread; the check that finds personal lines in it is built before GitHub is connected.
 - D9. The code stays on Claude's cloud computer with a copy in the project's files. No GitHub repo until Hieu asks.

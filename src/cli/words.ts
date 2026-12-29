@@ -1,4 +1,5 @@
 import type { Merged } from "../core/merge.ts";
+import { shownPath } from "../core/paths.ts";
 import type { Fact, Found, LeftOut, SetupEntry } from "../core/types.ts";
 
 // How things are called and shown in the terminal.
@@ -100,4 +101,7 @@ export const describe = (item: Merged): string[] => [
 ];
 
 /** Each reason once. */
+/** A path as the user would write it, also when the home folder is reached through a link. */
+export const placeName = (path: string, { home, homes }: { home: string; homes?: string[] }): string => oneLine(shownPath(path, ...(homes ?? [home])));
+
 export const reasons = (leftOut: LeftOut[]): string[] => [...new Set(leftOut.map(({ item, reason }) => `- ${oneLine(item)}: ${oneLine(reason)}`))];

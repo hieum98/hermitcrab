@@ -221,9 +221,11 @@ describe("J9 to J11 and J13", () => {
   });
 
   it("test_r32_odd_lines_do_not_take_long", () => {
-    const start = Date.now();
+    // Processor time: on a busy computer the clock says more about the others.
+    const start = process.cpuUsage();
     for (const line of [`a${"- ".repeat(10_000)}${": ".repeat(10_000)}`, `a ${"-".repeat(100_000)}`, "a_".repeat(20_000), "token ".repeat(10_000)]) lineWithKey(`${line}\nx`);
-    expect(Date.now() - start).toBeLessThan(5_000);
+    const { user, system } = process.cpuUsage(start);
+    expect((user + system) / 1000).toBeLessThan(5_000);
   });
 
   it.each([`pass: ${P}`, `docker login -u me -p ${P}`, ["-----BEGIN PGP", "PRIVATE KEY BLOCK-----"].join(" "), `secret_key_base: ${"0f3a9c1b".repeat(4)}`, `<password>${P}</password>`])("test_r32_held_back: %s", (text) => expect(lineWithKey(text)).toBe(1));

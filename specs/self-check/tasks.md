@@ -1,4 +1,4 @@
-<!-- from: spec.md@eafbf0ad core.md@9ffd184d brief.md@9a468a97 -->
+<!-- from: spec.md@d976af83 core.md@9ffd184d brief.md@9a468a97 -->
 # Tasks: Codex checks itself after a sync
 
 ## Milestone 1: one list, one yes, one report

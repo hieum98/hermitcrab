@@ -1,4 +1,4 @@
-<!-- from: spec.md@5b467671 core.md@e66a76f8 brief.md@a3397d45 -->
+<!-- from: spec.md@44b1ae90 core.md@e66a76f8 brief.md@a3397d45 -->
 # Plan: Claude Code to Codex
 
 Exact versions: rulesync 53.1.0, zod 4.6.7, commander 15.1.0, fflate 0.8.4, smol-toml 1.9.1, yaml 2.9.1. For development: typescript 7.1.2, vitest 5.1.2, fast-check 5.0.1 (fixed seeds), tsdown 0.23.11, @vitest/coverage-v8 5.1.2, @types/node 24.19.5, @openai/codex 0.179.0 (tests only).
@@ -33,7 +33,7 @@ Exact versions: rulesync 53.1.0, zod 4.6.7, commander 15.1.0, fflate 0.8.4, smol
 - In a file shared with the user, Hermitcrab owns only a marked section. Its end mark carries hashes of what Hermitcrab wrote, so an edit by the user is noticed and kept. In `config.toml` there is one hash per server, because Codex adds its own servers in between.
 - A file that can't be read, isn't UTF-8 or leads into Claude Code's own folder is left alone and listed.
 - Key values are replaced before rulesync starts, and appear in no result, warning or error.
-- Paths in a plan are relative to the home folder and stay inside it.
+- Paths in a plan are relative to the home folder and stay inside it. Only a project's link has a full path (real-setup R9).
 - Lists are sorted, so the same input gives the same bytes.
 
 - A run that only looks (`--dry-run`, no terminal, `status`) takes no lock and writes nothing outside a temporary folder.

@@ -1,4 +1,4 @@
-import { lstat, stat } from "node:fs/promises";
+import { readlink, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { parse } from "smol-toml";
 import { findProgram, runProgram } from "../../bridge/program.ts";
@@ -6,8 +6,8 @@ import { withTempHome } from "../../bridge/temp-home.ts";
 import { say } from "../../core/match.ts";
 import { shownPath } from "../../core/paths.ts";
 import type { Contents, LeftOut, Written } from "../../core/types.ts";
-import { decode, readOrNull, splitFrontmatter } from "../files.ts";
-import { homesOf } from "../claude-code/projects.ts";
+import { decode, readOrNull, sha256, splitFrontmatter } from "../files.ts";
+import { readProjects } from "../claude-code/projects.ts";
 import { findPart, wroteServers } from "./sections.ts";
 
 /** What Codex's own program says it loaded, of what Hermitcrab wrote. */
@@ -124,10 +124,11 @@ async function compare(home: string, env: NodeJS.ProcessEnv, contents: Pick<Cont
     else problem(name, "It isn't there any more.");
   }
 
-  // A project's link that the user deleted, or put a file in place of, is theirs.
-  const homes = await homesOf(home);
+  // A project's link that the user deleted, or put something in place of, is theirs.
+  const { homes } = await readProjects(home);
   for (const path of paths.filter((p) => isAbsolute(p))) {
-    if (!(await lstat(path).catch(() => null))?.isSymbolicLink()) continue;
+    const target = await readlink(path).catch(() => null);
+    if (target === null || sha256(target) !== written[path]) continue;
     if (await stat(path).catch(() => null)) found.unseen.push(shownPath(path, ...homes));
     else problem(shownPath(path, ...homes), "This link leads to nothing, so Codex gets no instructions for that project. Delete it or mend it.");
   }
