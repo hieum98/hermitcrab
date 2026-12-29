@@ -10,6 +10,7 @@
 ## Polished afterwards
 - A README, and the MIT license that `package.json` already named.
 - `status` no longer tells the user to "see hermitcrab status", and `undo` names the day in the user's own time zone. Each had a test that failed first (`polish`).
+- Output that is cut off, as with `| head`, no longer crashes the program (`polish`).
 - Every CI step ran on a fresh clone, with a temporary folder outside any repository. So "no `.git` above a project" (R12) is tested now too.
 
 ## What a port does now
@@ -41,7 +42,7 @@
 **Expected to fail, because of R3:** `claude-code-to-codex/memory` `test_r23_type_feedback`, and three cases of `claude-code-to-codex/review-3` `test_r23_a_colon_in_the_description_keeps_the_type`. All four expect feedback to count everywhere. Reviewer: justified.
 
 ## Evidence
-- **792 tests pass** and 4 fail as expected, with 98.2% of lines covered. Requirement by requirement: `coverage.md`.
+- **793 tests pass** and 4 fail as expected, with 98.2% of lines covered. Requirement by requirement: `coverage.md`.
 - **Your setup, dry run:** nothing changed, and none of the five problems.
 - **A copy of it, full cycle:** the real Codex loaded 1 rule, 5 skills, 2 servers, 102 facts and every line of two projects' `CLAUDE.md`. 339 lines of memory arrived word for word. A second port changed nothing, undo left nothing, and no made-up key showed up anywhere. The copy is deleted.
 - **Links on the shared disk**, where your projects are: made, looked at after a minute, undone.

@@ -1,4 +1,5 @@
 // Small things found while the repository was made ready for others, and the sentence added to R14.
+import { spawn } from "node:child_process";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -28,6 +29,23 @@ describe("What the commands say", () => {
     expect(said).toMatch(/settings\.json: .*theme/);
     expect(said).not.toContain("see hermitcrab status");
     expect((await press("pull --to codex --dry-run --no-ai", dir, [], { env: quick(dir) })).said).toContain("see hermitcrab status");
+  });
+
+  it("test_output_that_is_cut_off_changes_nothing_about_a_run", async () => {
+    const main = new URL("../../src/cli/main.ts", import.meta.url).pathname;
+    const go = async (isCut: boolean) => {
+      const dir = await home({ ".claude/CLAUDE.md": "Be brief.\n" });
+      const child = spawn(process.execPath, [main, ...PORT.split(" "), "--yes", "--no-ai"], { env: { HOME: dir, ...quick(dir) }, stdio: ["ignore", "pipe", "pipe"] });
+      if (isCut) child.stdout.destroy(); // like `| head`
+      else child.stdout.resume();
+      let errors = "";
+      child.stderr.on("data", (data) => (errors += String(data)));
+      const code = await new Promise((done) => child.once("close", done));
+      return { code, errors, wrote: await readFile(join(dir, ".codex/AGENTS.md"), "utf8").catch(() => null) };
+    };
+    const whole = await go(false);
+    expect(whole).toMatchObject({ errors: "", wrote: expect.stringContaining("Be brief.") });
+    expect(await go(true)).toEqual(whole);
   });
 
   it("test_undo_names_the_day_as_the_user_knows_it", async () => {

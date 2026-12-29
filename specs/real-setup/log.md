@@ -88,6 +88,7 @@ Hieu: "YEs, as your recs, polish all and commit into main then I will public".
 - The eleven snapshots became commits on `sdd/real-setup`. The polish is one more commit, and `main` starts there.
 - R14 and D4 are changed in spec.md, under Clarifications.
 - Two small flaws came up while a sample run was made for the README: `status` pointed to itself, and `undo` gave the day in UTC. Test in `polish`, seen failing, locked, fixed.
+- Following the README on a fresh clone showed that output cut off by `| head` crashed the program with a stack trace. The run now goes on to its end. Test in `polish`, first with a wrong exit code in it, corrected before the lock was final.
 - "No `.git` above a project" was tested after all, on a fresh clone with its temporary folder in `/dev/shm`.
 - `package.json` keeps `"private": true` and version 0.0.0. That blocks only `npm publish`, which the blueprint plans for version 0.1.0.
 - The test merge waits for Hieu, since the rules ask for going through it together.

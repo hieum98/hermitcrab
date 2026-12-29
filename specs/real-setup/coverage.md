@@ -62,7 +62,7 @@ Input: the setup with its memory and plugins, made-up keys, two projects copied.
 The copy was deleted.
 
 ## Code coverage
-98.2% of lines, 96.4% of statements, 89.9% of branches, 95.7% of functions. 792 tests pass and 4 fail as expected (R3), of which 95 pass in `test/real-setup`.
+98.2% of lines, 96.4% of statements, 89.9% of branches, 95.7% of functions. 793 tests pass and 4 fail as expected (R3), of which 96 pass in `test/real-setup`.
 
 ## Spec, core idea and plan against the code
 - Folder names of projects also stand in Hermitcrab's own folder on the computer, since undo needs them. R13 names only the personal half and Codex.
